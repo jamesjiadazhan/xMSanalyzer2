@@ -22,6 +22,8 @@
 #' The correction assumes that the mass accuracy error is proportional to the m/z value,
 #' which is typical for many mass spectrometry instruments.
 #'
+#' @param outloc Folder for the plots and tables written when the error is calculated from refMZ
+#'
 #' @return A data frame identical to dataA but with calibrated m/z values in the mz column
 #'
 #' @author Karan Uppal <kuppal2@emory.edu>
@@ -37,7 +39,9 @@
 #' calibrated_data <- get_calibrated_mz_data(dataA, refMZ = known_masses, mzthresh = 10)
 #' }
 #'
-get_calibrated_mz_data = function(dataA, delta_ppm_error = NA, refMZ = NA, mzthresh = 10, timethresh = NA) {
+#'
+#' @export get_calibrated_mz_data
+get_calibrated_mz_data = function(dataA, delta_ppm_error = NA, refMZ = NA, mzthresh = 10, timethresh = NA, outloc = getwd()) {
     
     # Convert input to data frame
     dataA = as.data.frame(dataA)

@@ -17,8 +17,6 @@
 #' @return A list containing:
 #'   \item{targetdata}{Data frame with matched features and their intensity profiles}
 #'   \item{delta_ppm_error}{Median m/z error in ppm across all matches}
-#' @importFrom graphics barplot par
-#' @importFrom utils read.table write.table
 #' @export
 eval.target.calibratedmz = function(dataA, refMZ, feature.eval.result, mzthresh = 10, 
                                      timethresh = NA, outloc, folderheader = NA, 

@@ -1,13 +1,21 @@
-Package: xMSanalyzer
+Package: xMSanalyzer2
 Type: Package
-Title: xMSanalyzer: R package for data analysis, comparison, and annotation of metabolomics data.
-Version: 2.0.6.1
-Date: 2015-5-21
+Title: Quality Control, Merging and Batch Correction of Untargeted Metabolomics Data
+Version: 2.1.0
+Date: 2026-12-23
 Author: Karan Uppal
 Maintainer: Karan Uppal <kuppal2@emory.edu>
-Description: xMSanalyzer comprises of utilities that can be classified into four main modules: 1) merging apLCMS or XCMS sample processing results from multiple sets of parameter settings, 2) evaluation of sample quality and feature consistency, 3) feature matching, and 4) characterization of m/z using KEGG REST
-License: GPL2.0
-LazyLoad: yes
+Description: Improves untargeted LC-MS metabolomics feature tables made by apLCMS.
+    Evaluates samples and features using technical replicates, removes unreliable
+    ones, merges the results of different parameter settings, calibrates m/z, matches
+    target metabolites and corrects batch effects. A cleaned-up and faster version of
+    xMSanalyzer (Uppal et al. 2013, <doi:10.1186/1471-2105-14-15>).
+License: GPL (>= 2)
+URL: https://github.com/jamesjiadazhan/xMSanalyzer2
+BugReports: https://github.com/jamesjiadazhan/xMSanalyzer2/issues
 Depends: R (>= 3.5.0)
-Imports: ggplot2, parallel, stats, utils, graphics, grDevices, methods
-Suggests: qvalue, fdrtool
+Imports: ggplot2, graphics, grDevices, methods, parallel, stats, utils
+Suggests: fdrtool, qvalue
+Encoding: UTF-8
+LazyData: true
+RoxygenNote: 7.3.2

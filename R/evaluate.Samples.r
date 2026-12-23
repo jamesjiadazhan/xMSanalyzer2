@@ -34,6 +34,8 @@
 #' updated_data <- result$feature.table
 #' }
 #'
+#'
+#' @export evaluate.Samples
 evaluate.Samples = function(curdata, numreplicates, alignment.tool, cormethod = "pearson", missingvalue = 0, ignore.missing = TRUE, replace.bad.replicates = TRUE) {
     
     # Determine the number of metadata columns based on alignment tool

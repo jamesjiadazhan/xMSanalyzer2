@@ -47,6 +47,8 @@
 #' overlapping <- find.Overlapping.mzs(dataA, dataB, mz.thresh = 10, time.thresh = 300)
 #' }
 #'
+#'
+#' @export find.Overlapping.mzs
 find.Overlapping.mzs = function(dataA, dataB, mz.thresh = 10, time.thresh = NA, alignment.tool = NA){
     
     # Convert input data to data frames and clean up original variables

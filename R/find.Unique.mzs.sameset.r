@@ -39,6 +39,8 @@
 #' unique_data <- unique_features$uniqueA
 #' }
 #'
+#'
+#' @export find.Unique.mzs.sameset
 find.Unique.mzs.sameset = function(dataA, dataB, mz.thresh = 10, time.thresh = NA, alignment.tool = NA) {
     
     # Convert input data to data frames and remove duplicate rows

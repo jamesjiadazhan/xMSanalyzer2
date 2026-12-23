@@ -1,3 +1,15 @@
+#' Batch correction used when the standard ComBat fails
+#'
+#' Variant of ComBat that xMSwrapper.apLCMS uses when the standard method stops with an error,
+#' for example when a feature is missing from a whole batch.
+#'
+#' @param dat Feature table with four description columns, then one column per sample.
+#' @param saminfo Sample information: file name, sample ID, batch, and optional covariates.
+#' @param type,write,covariates,par.prior,filter,skip,prior.plots Options of the original ComBat script.
+#'
+#' @return Feature table with adjusted intensities.
+#'
+#' @export MetabComBat
 MetabComBat = function(dat, saminfo, type = 'txt', write = T, covariates = 'all', par.prior = T, filter = F, skip = 0, prior.plots = T) {
     if (sum(colnames(saminfo) == "Batch") != 1) {
         stop('ERROR: Sample Information File does not have a Batch column!');

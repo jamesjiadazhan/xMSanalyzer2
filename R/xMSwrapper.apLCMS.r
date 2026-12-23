@@ -51,8 +51,8 @@
 #'   Column C: Batch number (This column should be labeled "Batch")
 #'   Column D: Additional covariates to adjust for (Optional)
 #' @param refMZ Full path of the file with m/z of the targeted chemicals to search for.
-#'   If the value is "NA", then the list of metabolites in the data(example_target_list) is used.
-#'   The input file should be formatted as data(example_target_list):
+#'   If the value is "NA", then the list of metabolites in the example_target_list_pos or example_target_list_neg is used.
+#'   The input file should be formatted as example_target_list_pos:
 #'   Column A: m/z of the targeted metabolite (required)
 #'   Column B: retention time (Optional)
 #'   Column C: Name of the metabolite (required)
@@ -96,7 +96,8 @@
 #' @author Karan Uppal <kuppal2@emory.edu>
 #'
 #' @keywords apLCMS xMSwrapper
-
+#'
+#' @export xMSwrapper.apLCMS
 xMSwrapper.apLCMS = function(
     apLCMS.outloc, xMSanalyzer.outloc, minexp.pct = 0.1, numnodes = NA, max.mz.diff = 10, max.rt.diff = 300, merge.eval.pvalue = 0.2,
     mergecorthresh = 0.7, deltamzminmax.tol = 100, num_replicates = 3, samp.filt.thresh = 0.70, feat.filt.thresh = 50, cormethod = "pearson", mult.test.cor = TRUE,
@@ -210,11 +211,11 @@ xMSwrapper.apLCMS = function(
         # Use default target list from Dean Jones and Young-Mi Go's lab
         # Includes stable isotopes and consistently detected metabolites
         if (charge_type == "pos") {
-            data(example_target_list_pos)
+            data(example_target_list_pos, package = "xMSanalyzer2", envir = environment())
             stddata = example_target_list_pos
         } else {
             if (charge_type == "neg") {
-                data(example_target_list_neg)
+                data(example_target_list_neg, package = "xMSanalyzer2", envir = environment())
                 stddata = example_target_list_neg
             } else {
                 stop("Invalid option. \'charge_type\' should be \'pos\' or \'neg\'.")
@@ -1105,7 +1106,7 @@ xMSwrapper.apLCMS = function(
 
             if (is.na(qc_label) == FALSE) {
                 pdfname = "QE_plots_QC_samples_RAW.pdf"
-                pdf(pdfname, w = 12, h = 12)
+                pdf(pdfname, width = 12, height = 12)
 
                 tic = apply(d1_int_qc, 2, function(x) {
                     x = replace(x, which(x == 0), NA)
@@ -1204,7 +1205,7 @@ xMSwrapper.apLCMS = function(
                         class_labels = as.factor(sampleid_mapping[, 2])
 
                         pdfname = paste(subdir4a, "/QE_plots_All_samples_RAW_replicate ", summary.method, " summarization.pdf", sep = "")
-                        pdf(pdfname, w = 12, h = 12)
+                        pdf(pdfname, width = 12, height = 12)
 
                         d1_int_qc = d1_int
                         all_index = seq(1, dim(d1_int)[2])
@@ -1285,7 +1286,7 @@ xMSwrapper.apLCMS = function(
 
                             if (length(qc_index) > 0) {
                                 pdfname = paste(subdir4a, "/QE_plots_QCsamples_RAW_replicate_", summary.method, " summarization.pdf", sep = "")
-                                pdf(pdfname, w = 12, h = 12)
+                                pdf(pdfname, width = 12, height = 12)
 
                                 d1_int_qc = d1_int[, qc_index]
 
@@ -1571,7 +1572,7 @@ xMSwrapper.apLCMS = function(
                         mainlab_C = "ComBat"
                         pdfname = paste(subdir4b, "/QE_plots_QCsamples_ComBat.pdf", sep = "")
                     }
-                    pdf(pdfname, w = 12, h = 12)
+                    pdf(pdfname, width = 12, height = 12)
 
                     d1_int_qc = d1_int[, qc_index]
 
@@ -1712,7 +1713,7 @@ xMSwrapper.apLCMS = function(
                                 }
                             }
 
-                            pdf(pdfname, w = 12, h = 12)
+                            pdf(pdfname, width = 12, height = 12)
 
                             d1_int_qc = d1_int[, qc_index]
 

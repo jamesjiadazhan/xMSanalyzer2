@@ -22,6 +22,8 @@
 #' ppm_error <- get_deltappm(c(reference_mz, observed_mz))
 #' # Returns: 3.5 ppm
 #'
+#'
+#' @export get_deltappm
 get_deltappm = function(x) {
     # Check if reference value exists
     if (is.na(x[1]) == FALSE) {

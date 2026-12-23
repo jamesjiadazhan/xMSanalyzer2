@@ -17,30 +17,24 @@ It is a cleaned-up and faster version of **xMSanalyzer** by Karan Uppal (Emory U
 | 4a | Draws quality-control plots before batch correction (total ion current, PCA, and others) | `Stage4a/` |
 | 4b | Corrects batch effects with ComBat and repeats the checks (only with more than one batch) | `Stage4b/` |
 
-## Requirements
+## Installation
 
-- R (tested with R 4.3.2 on macOS)
-- `ggplot2`, the only required package
+You need R 3.5 or later (tested with R 4.3.2 on macOS). In R, run:
 
 ```r
-install.packages("ggplot2")
+install.packages("remotes")
+remotes::install_github("jamesjiadazhan/xMSanalyzer2")
 ```
+
+This also installs `ggplot2`, the only package that xMSanalyzer2 needs.
 
 ## Getting started
 
-The code cannot be installed with `R CMD INSTALL` or `install_github()` yet (see [Limitations](#limitations)). Download it and load the source files instead:
-
-```sh
-git clone https://github.com/jamesjiadazhan/xMSanalyzer2.git
-```
-
 ```r
-pkg <- "xMSanalyzer2"   # path to the downloaded folder
-for (f in list.files(file.path(pkg, "R"), "^[^.].*\\.[rR]$", full.names = TRUE)) source(f)
-for (f in list.files(file.path(pkg, "data"), "^[^.].*\\.rda$", full.names = TRUE)) load(f)
+library(xMSanalyzer2)
 ```
 
-Then run the workflow. Use full paths, because the function changes the working directory:
+Run the whole workflow with one function. Use full paths, because the function changes the working directory:
 
 ```r
 result <- xMSwrapper.apLCMS(
@@ -88,7 +82,7 @@ run_003	sampleA_3	1
 | `data.norm.pipeline` | `"C"` | `"AC"`: summarize replicates, then ComBat. `"CA"`: ComBat, then summarize. `"C"`: ComBat only |
 | `qc_label` | `NA` | Text that identifies QC samples in the sample information file |
 
-All arguments are described at the top of `R/xMSwrapper.apLCMS.r`.
+All arguments are described in the help page: `?xMSwrapper.apLCMS`.
 
 ## Main results
 
@@ -101,16 +95,32 @@ All arguments are described at the top of `R/xMSwrapper.apLCMS.r`.
 
 The same tables are also returned in the `result` list.
 
+## Using single steps
+
+The steps can also be used on their own, for example:
+
+| Function | Use |
+|---|---|
+| `evaluate.Features()` | CV of each feature within technical replicates |
+| `evaluate.Samples()` | Correlation between the replicates of each sample |
+| `merge.Results()` | Merge feature tables from two parameter settings |
+| `find.Overlapping.mzs()`, `find.Unique.mzs()` | Match two feature tables by m/z and retention time |
+| `getVenn()` | Overlap of two feature tables, with a Venn diagram |
+| `getSumreplicates()` | Summarize technical replicates |
+| `pca.eval()` | PCA plots to look for batch effects |
+
+See `help(package = "xMSanalyzer2")` for the full list.
+
 ## What changed from the original
 
 - Quality scoring, m/z matching and merging use vectorized calculations, and large tables are read and written in parallel. On a mid-sized test dataset, the run time fell from 212 to 31 seconds.
 - Several crashes under R 4.3 were fixed.
-- `ggplot2` is the only required package. The original code also needed `limma`, `sva`, `mixOmics`, `WGCNA`, `gplots`, `RColorBrewer`, `snow`, `doSNOW` and `foreach`. Batch correction uses a compact version of the parametric `ComBat()` from the [sva](https://bioconductor.org/packages/sva) package (Artistic-2.0 license), in `R/combat.r`.
+- `ggplot2` is the only package to install. The original code also needed `limma`, `sva`, `mixOmics`, `WGCNA`, `gplots`, `RColorBrewer`, `snow`, `doSNOW` and `foreach`. Batch correction uses a compact version of the parametric `ComBat()` from the [sva](https://bioconductor.org/packages/sva) package (Artistic-2.0 license), in `R/combat.r`.
 - Results did not change: on the test datasets, all feature tables were identical to those from the earlier cleaned-up code. Correlations between samples can differ from about the 13th significant digit, some plots have a slightly different style, and `pcares.Rda` now holds a standard `prcomp` object.
 
 ## Limitations
 
-- `NAMESPACE` still lists functions that are not part of this repository, such as the XCMS wrappers, `apLCMS.align` and the KEGG annotation, so the package cannot be installed yet. Some help pages in `man/` describe these functions too.
+- This package starts from finished apLCMS tables. The XCMS wrappers, the function that runs apLCMS itself (`apLCMS.align`) and the KEGG annotation of the original xMSanalyzer are not included.
 - The full workflow was tested with three technical replicates per sample. Two replicates and `merge.pairwise = TRUE` were not tested end to end.
 
 ## Citation

@@ -44,6 +44,8 @@
 #' unique_features <- find.Unique.mzs(dataA, dataB, mz.thresh = 10, time.thresh = 300)
 #' }
 #'
+#'
+#' @export find.Unique.mzs
 find.Unique.mzs = function(dataA, dataB, mz.thresh = 10, time.thresh = NA, alignment.tool = NA) {
     
     # Convert input data to data frames and remove duplicate rows

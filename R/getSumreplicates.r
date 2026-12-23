@@ -40,6 +40,8 @@
 #'                                  summary.na.replacement = "halfdatamin")
 #' }
 #'
+#'
+#' @export getSumreplicates
 getSumreplicates = function(curdata, alignment.tool, numreplicates, numcluster, rep.num.max.missing.thresh, summary.method = "mean", summary.na.replacement = "zeros", missing.val = 0) {
     
     # Determine number of metadata columns based on alignment tool

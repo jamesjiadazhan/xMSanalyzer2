@@ -18,7 +18,6 @@
 #' @param fileheader Prefix for output file names (default: "RAW").
 #' @param num_nodes Number of parallel nodes for replicate summarization (default: 1).
 #' @return A matrix with the first two columns as feature metadata and remaining columns as (summarized) sample intensities.
-#' @importFrom utils read.table write.table head
 #' @export
 data_summarize = function(
     Xmat = NA, Ymat = NA, feature_table_file, parentoutput_dir, class_labels_file, 

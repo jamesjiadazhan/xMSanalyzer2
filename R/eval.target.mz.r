@@ -18,8 +18,6 @@
 #' @return A list containing:
 #'   \item{targetdata}{Data frame with matched features and their intensity profiles}
 #'   \item{delta_ppm_error}{Median m/z error in ppm across all matches}
-#' @importFrom graphics barplot par plot
-#' @importFrom utils read.table write.table
 #' @export
 eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10, 
                           timethresh = NA, outloc, folderheader = NA, 
@@ -38,6 +36,10 @@ eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10,
     }
     
     qcresults = feature.eval.result
+    if (is.null(dim(qcresults))) {
+        # No feature evaluation given: leave the quality columns empty
+        qcresults = matrix(NA, nrow = nrow(feature09), ncol = 8, dimnames = list(NULL, paste("quality", 1:8, sep = "")))
+    }
 
     # Overview: Handle different data formats based on alignment tool
     col.names.dataA = colnames(feature09)

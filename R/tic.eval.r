@@ -21,8 +21,6 @@
 #' tic.eval(data_matrix, outloc = "./results")
 #' }
 #'
-#' @importFrom graphics barplot par
-#' @importFrom stats sd
 #' @export
 tic.eval = function(dataA, outloc) {
     # Create output directory and set working directory
@@ -57,12 +55,12 @@ tic.eval = function(dataA, outloc) {
     barplot(tic, cex.names = 0.4, cex.axis = 1, main = main_lab, col = "brown", cex.main = 0.6)
 
     # Write summary statistics to file
-    write.table(tic_res, "TIC_using_all_features.txt", sep = "\t", quote = F, col.name = T, row.names = F)
+    write.table(tic_res, "TIC_using_all_features.txt", sep = "\t", quote = F, col.names = T, row.names = F)
     
     # Add names to TIC vector for per-sample output
     names(tic) = c("sample_TIC")
     
     # Write individual sample TIC values to file
-    write.table(tic, "TIC_each_sample_using_all_features.txt", sep = "\t", quote = F, col.name = T, row.names = T)
+    write.table(tic, "TIC_each_sample_using_all_features.txt", sep = "\t", quote = F, col.names = T, row.names = T)
 
 }

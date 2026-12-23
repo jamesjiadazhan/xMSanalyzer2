@@ -51,6 +51,8 @@
 #'                                min.samp.percent = 0.7, impute.bool = FALSE)
 #' }
 #'
+#'
+#' @export getCVreplicates
 getCVreplicates = function(curdata, alignment.tool, numreplicates, min.samp.percent = 0.6, impute.bool = TRUE, missingvalue = 0, peak_scores = NA) {
     
     # Determine number of metadata columns based on alignment tool

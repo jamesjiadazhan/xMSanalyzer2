@@ -12,6 +12,8 @@
 #'
 #' @references Johnson WE, Li C, Rabinovic A. Adjusting batch effects in microarray expression data
 #'   using empirical Bayes methods. Biostatistics 2007;8(1):118-127.
+#'
+#' @keywords internal
 combat_adjust = function(dat, batch, mod = NULL) {
     dat = as.matrix(dat)
     batch = as.factor(batch)

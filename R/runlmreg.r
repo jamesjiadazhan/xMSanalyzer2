@@ -24,7 +24,6 @@
 #' results <- runlmreg(data_matrix, batch_labels, fdrmethod = "BH")
 #' }
 #'
-#' @importFrom stats lm glm summary binomial
 #' @export
 runlmreg = function(X, Y, fdrmethod = "BH", fdrthresh = 0.05, pvalue.thresh = 0.05) {
     # Store data matrices
