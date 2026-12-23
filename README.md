@@ -126,6 +126,28 @@ All code is in `R/`, one file per exported function. `xMSwrapper.apLCMS.r` runs 
 | Batch correction | `combat.r`, `MetabComBat.r`, `design.mat.r` |
 | Internal helpers | `utils_matching.r`, `utils_rows.r`, `utils_tables.r`, `plot_utils.r`, `qc_plots.r` |
 
+## Performance compared with the original xMSanalyzer
+
+Same functions, same data and same computer (Apple silicon Mac, R 4.3.2):
+
+| Step | Data | xMSanalyzer | xMSanalyzer2 | Speed-up |
+|---|---|---:|---:|---:|
+| `find.Overlapping.mzs()` | 20,000 vs 20,000 features | 27.5 s | 0.02 s | about 1,400x |
+| `find.Unique.mzs()` | 20,000 vs 20,000 features | 27.1 s | 0.04 s | about 680x |
+| `check.mz.in.replicates()` | 3,694 features, 279 files | 2.0 s | 0.01 s | about 200x |
+| `merge.Results()` | 3,694 + 4,109 features before CV filtering, 279 files, 4 workers | 65.6 s | 0.46 s | about 140x |
+| `evaluate.Features()` | 3,694 features, 279 files | 1.3 s | 0.09 s | about 14x |
+| `evaluate.Samples()` | 3,694 features, 279 files | 0.22 s | 0.12 s | about 2x |
+
+Each step was timed once, so the very short times are approximate. The complete workflow, from two tables with 62,462 and 74,265 features in 279 files, takes about 1 minute with 8 workers. The complete workflow of the original was not timed, because it can only start from raw files.
+
+| | xMSanalyzer 2.0.6.1 | xMSanalyzer2 |
+|---|---|---|
+| Packages to install | `apLCMS`, `xcms`, `XML`, `R2HTML`, `limma`, `RCurl`, `rgl`, `doSNOW`, `mzR`, `foreach`, `sva`, `mixOmics`, `WGCNA` | `ggplot2` |
+| Starts from | Raw files | Finished apLCMS tables |
+
+Are the results the same? Feature matching and `check.mz.in.replicates()` give identical results, and replicate correlations agree to rounding error. CVs, and therefore merged tables, can differ slightly from version 2.0.6.1, because xMSanalyzer2 follows the later version 2.0.8, which treats missing replicates differently.
+
 ## What changed from the original
 
 - Quality scoring, m/z matching and merging use vectorized calculations, and large tables are read and written in parallel. On a mid-sized test dataset, the run time fell from 212 to 31 seconds.
