@@ -21,7 +21,7 @@
 #'   \item Optionally removes duplicate features within each dataset (if use.unique.mz = TRUE)
 #'   \item Finds overlapping features using \code{\link{find.Overlapping.mzs}}
 #'   \item Identifies unique features in each dataset
-#'   \item Generates Venn diagram using the limma package
+#'   \item Generates Venn diagram of the overlap
 #'   \item Saves Venn diagram as PDF in the output folder
 #' }
 #'
@@ -32,10 +32,10 @@
 #'   \item uniqueA: Features unique to dataset A
 #'   \item commonB: Features from dataset B that overlap with dataset A
 #'   \item uniqueB: Features unique to dataset B
-#'   \item vennCounts: Venn counts matrix from limma package
+#'   \item vennCounts: Venn counts matrix (membership of each set and the number of features)
 #' }
 #'
-#' @references \url{http://rss.acs.unt.edu/Rdoc/library/limma/html/venn.html}
+#' @seealso venn_counts, plot_venn
 #'
 #' @author Karan Uppal <kuppal2@emory.edu>
 #'
@@ -151,13 +151,13 @@ getVenn = function(dataA, name_a, dataB, name_b, mz.thresh = 10, time.thresh = 3
     
     # Step 5: Generate and save Venn diagram
     fname = paste(xMSanalyzer.outloc, "/Venn", name_a, "_", name_b, "_", mz.thresh, "ppm", time.thresh, "s.pdf", sep = "")
-    venn_counts = vennCounts(Counts)
+    venn_table = venn_counts(Counts)
     if (plotvenn == TRUE) {
         pdf(fname)
-        vennDiagram(venn_counts)
+        plot_venn(venn_table)
         dev.off()
     }
 
     # Return overlap analysis results
-    return(list("common" = common, "commonA" = commonA, "uniqueA" = uniqueA, "commonB" = commonB, "uniqueB" = uniqueB, "vennCounts" = venn_counts))
+    return(list("common" = common, "commonA" = commonA, "uniqueA" = uniqueA, "commonB" = commonB, "uniqueB" = uniqueB, "vennCounts" = venn_table))
 }

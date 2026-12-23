@@ -114,7 +114,7 @@ xMSwrapper.apLCMS = function(
 
     # Initialize result objects
     targeted_feat_raw = {}
-    numnodes = min(numnodes, detectCores())
+    numnodes = min(numnodes, parallel::detectCores())
 
     # Generate timestamp for log file
     x = date()
@@ -1135,8 +1135,6 @@ xMSwrapper.apLCMS = function(
                 }
                 legend("topleft", paste(class_labels[qc_index]), col = cols, lty = lty, pch = pch, cex = 0.3)
 
-                heatmap_cols = colorRampPalette(brewer.pal(10, "RdBu"))(256)
-                heatmap_cols = rev(heatmap_cols)
 
                 mean_all_rep_pcor = rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)]
                 mean_all_rep_cv = round(cv_tic, 2)
@@ -1146,10 +1144,8 @@ xMSwrapper.apLCMS = function(
                 rnames_qc_results = c(rnames_qc_results, "RAW (all replicates)")
 
                 cor_mainlab = paste("Pairwise Pearson correlation \n within QC samples (all replicates)\n mean: ", rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)], "; range: ", min(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), " to ", max(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), sep = "")
-                heatmap_cols = colorRampPalette(brewer.pal(10, "RdBu"))(256)
-                heatmap_cols = rev(heatmap_cols)
 
-                h73 = suppressWarnings(heatmap.2(r1, Rowv = NULL, Colv = NULL, col = heatmap_cols, scale = "none", key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = 0.7, cexCol = 0.7, xlab = "", ylab = "", main = cor_mainlab, cex.main = 0.8))
+                plot_correlation_heatmap(r1, cor_mainlab)
 
                 d1_qc = cbind(d1[, c(1:10)], d1_int_qc)
 
@@ -1266,14 +1262,12 @@ xMSwrapper.apLCMS = function(
                             start_count = (start_count + length(all_index) - r1_row)
                         }
 
-                        heatmap_cols = colorRampPalette(brewer.pal(10, "RdBu"))(256)
-                        heatmap_cols = rev(heatmap_cols)
 
                         r2[lower.tri(r2)] = NA
 
                         cor_mainlab = paste("Pairwise Pearson correlation \n within all samples (post replicate ", summary.method, " summarization) \n mean: ", rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)], "; range: ", min(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), " to ", max(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), sep = "")
 
-                        h73 = suppressWarnings(heatmap.2(r2, Rowv = NULL, Colv = NULL, col = heatmap_cols, scale = "none", key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = 0.7, cexCol = 0.7, xlab = "", ylab = "", main = cor_mainlab, cex.main = 0.8))
+                        plot_correlation_heatmap(r2, cor_mainlab)
 
                         d1_qc = cbind(d1[, c(1:10)], d1_int_qc)
 
@@ -1361,14 +1355,12 @@ xMSwrapper.apLCMS = function(
 
                                     start_count = (start_count + length(qc_index) - r1_row) 
                                 }
-                                heatmap_cols = colorRampPalette(brewer.pal(10, "RdBu"))(256)
-                                heatmap_cols = rev(heatmap_cols)
 
                                 r2[lower.tri(r2)] = NA 
 
                                 cor_mainlab = paste("Pairwise Pearson correlation \n within QC samples (averaged) \n mean: ", rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)], "; range: ", min(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), " to ", max(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), sep = "")
 
-                                h73 = suppressWarnings(heatmap.2(r2, Rowv = NULL, Colv = NULL, col = heatmap_cols, scale = "none", key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = 0.7, cexCol = 0.7, xlab = "", ylab = "", main = cor_mainlab, cex.main = 0.8))
+                                plot_correlation_heatmap(r2, cor_mainlab)
 
                                 d1_qc = cbind(d1[, c(1:10)], d1_int_qc)
 
@@ -1438,9 +1430,9 @@ xMSwrapper.apLCMS = function(
                 }
 
                 # Apply ComBat batch correction using empirical Bayes
-                adjdata = try(sva::ComBat(dat = data_m_na, batch = batch_inf, mod = mod, par.prior = TRUE), silent = TRUE)
+                adjdata = try(combat_adjust(dat = data_m_na, batch = batch_inf, mod = mod), silent = TRUE)
 
-                # Fallback to MetabComBat if sva::ComBat fails
+                # Fallback to MetabComBat if this fails
                 if (is(adjdata, "try-error")) {
                     print("Dim input")
                     print(dim(data_m_na))
@@ -1654,10 +1646,8 @@ xMSwrapper.apLCMS = function(
 
                     r2[lower.tri(r2)] = NA 
                     cor_mainlab = paste("Pairwise Pearson correlation \n within QC samples (after ComBat) \n mean: ", rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)], "; range: ", min(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), " to ", max(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), sep = "")
-                    heatmap_cols = colorRampPalette(brewer.pal(10, "RdBu"))(256)
-                    heatmap_cols = rev(heatmap_cols)
 
-                    h73 = suppressWarnings(heatmap.2(r2, Rowv = NULL, Colv = NULL, col = heatmap_cols, scale = "none", key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = 0.7, cexCol = 0.7, xlab = "", ylab = "", main = cor_mainlab, cex.main = 0.8))
+                    plot_correlation_heatmap(r2, cor_mainlab)
 
                     d1_qc = cbind(adjdata2[, c(1:10)], d1_int_qc)
 
@@ -1794,10 +1784,8 @@ xMSwrapper.apLCMS = function(
 
                             r2[lower.tri(r2)] = NA 
                             cor_mainlab = paste("Pairwise Pearson correlation \n within QC samples (ComBat+ replicate ", summary.method, " summarization) \n mean: ", rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)], "; range: ", min(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), " to ", max(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), sep = "")
-                            heatmap_cols = colorRampPalette(brewer.pal(10, "RdBu"))(256)
-                            heatmap_cols = rev(heatmap_cols)
 
-                            h73 = suppressWarnings(heatmap.2(r2, Rowv = NULL, Colv = NULL, col = heatmap_cols, scale = "none", key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = 0.7, cexCol = 0.7, xlab = "", ylab = "", main = cor_mainlab, cex.main = 0.8))
+                            plot_correlation_heatmap(r2, cor_mainlab)
 
                             d1_qc = cbind(d1[, c(1:10)], d1_int_qc)
 

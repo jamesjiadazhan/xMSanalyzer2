@@ -20,12 +20,10 @@ It is a cleaned-up and faster version of **xMSanalyzer** by Karan Uppal (Emory U
 ## Requirements
 
 - R (tested with R 4.3.2 on macOS)
-- CRAN packages: `snow`, `doSNOW`, `foreach`, `WGCNA`, `gplots`, `RColorBrewer`
-- Bioconductor packages: `limma`, `sva`, `mixOmics`
+- `ggplot2`, the only required package
 
 ```r
-install.packages(c("snow", "doSNOW", "foreach", "WGCNA", "gplots", "RColorBrewer", "BiocManager"))
-BiocManager::install(c("limma", "sva", "mixOmics"))
+install.packages("ggplot2")
 ```
 
 ## Getting started
@@ -37,10 +35,6 @@ git clone https://github.com/jamesjiadazhan/xMSanalyzer2.git
 ```
 
 ```r
-library(parallel); library(snow); library(doSNOW); library(foreach)
-library(limma); library(sva); library(mixOmics); library(WGCNA)
-library(gplots); library(RColorBrewer)
-
 pkg <- "xMSanalyzer2"   # path to the downloaded folder
 for (f in list.files(file.path(pkg, "R"), "^[^.].*\\.[rR]$", full.names = TRUE)) source(f)
 for (f in list.files(file.path(pkg, "data"), "^[^.].*\\.rda$", full.names = TRUE)) load(f)
@@ -111,7 +105,8 @@ The same tables are also returned in the `result` list.
 
 - Quality scoring, m/z matching and merging use vectorized calculations, and large tables are read and written in parallel. On a mid-sized test dataset, the run time fell from 212 to 31 seconds.
 - Several crashes under R 4.3 were fixed.
-- Results did not change: output files from the earlier cleaned-up code and from this version were identical on the test datasets, apart from file paths and timestamps.
+- `ggplot2` is the only required package. The original code also needed `limma`, `sva`, `mixOmics`, `WGCNA`, `gplots`, `RColorBrewer`, `snow`, `doSNOW` and `foreach`. Batch correction uses a compact version of the parametric `ComBat()` from the [sva](https://bioconductor.org/packages/sva) package (Artistic-2.0 license), in `R/combat.r`.
+- Results did not change: on the test datasets, all feature tables were identical to those from the earlier cleaned-up code. Correlations between samples can differ from about the 13th significant digit, some plots have a slightly different style, and `pcares.Rda` now holds a standard `prcomp` object.
 
 ## Limitations
 
@@ -123,6 +118,10 @@ The same tables are also returned in the `result` list.
 If you use this software, please cite the original xMSanalyzer paper:
 
 > Uppal K, Soltow QA, Strobel FH, et al. xMSanalyzer: automated pipeline for improved feature detection and downstream analysis of large-scale, non-targeted metabolomics data. *BMC Bioinformatics* 2013;14:15.
+
+If you use the batch-corrected tables, please also cite ComBat:
+
+> Johnson WE, Li C, Rabinovic A. Adjusting batch effects in microarray expression data using empirical Bayes methods. *Biostatistics* 2007;8(1):118-127.
 
 ## License
 

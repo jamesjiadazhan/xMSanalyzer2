@@ -92,9 +92,9 @@ eval.target.calibratedmz = function(dataA, refMZ, feature.eval.result, mzthresh 
     qcresults5ppmdata = qcresults[overlapres5ppm$common$index.A, ]
 
     # Create Venn diagram visualization
-    vennDiagram(
-        circle.col = "red", 
+    plot_venn(
         overlapres5ppm$vennCounts, 
+        circle.col = "red", 
         counts.col = "blue", 
         main = "Overlap with reference target list using calibrated mz", 
         cex.main = 0.8

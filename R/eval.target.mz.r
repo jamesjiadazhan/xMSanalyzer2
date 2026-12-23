@@ -98,9 +98,9 @@ eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10,
 
     # Create Venn diagram visualization
     mainlabtext = paste("Overlap with reference target list using ", mztype, " m/z", sep = "")
-    vennDiagram(
-        circle.col = "red", 
+    plot_venn(
         overlapres5ppm$vennCounts, 
+        circle.col = "red", 
         counts.col = "blue", 
         main = mainlabtext, 
         cex.main = 0.8

@@ -141,13 +141,15 @@ runlmreg = function(X, Y, fdrmethod = "BH", fdrthresh = 0.05, pvalue.thresh = 0.
     } else {
         if (fdrmethod == "ST") {
             # Storey's q-value method
-            fdr_adjust_pvalue = qvalue(pvalues)
+            if (!requireNamespace("qvalue", quietly = TRUE)) stop("fdrmethod \"ST\" needs the Bioconductor package qvalue.")
+            fdr_adjust_pvalue = qvalue::qvalue(pvalues)
             fdr_adjust_pvalue = fdr_adjust_pvalue$qvalues
         } else {
             if (fdrmethod == "Strimmer") {
                 # Strimmer's method using fdrtool
+                if (!requireNamespace("fdrtool", quietly = TRUE)) stop("fdrmethod \"Strimmer\" needs the CRAN package fdrtool.")
                 pdf("fdrtool.pdf")
-                fdr_adjust_pvalue = fdrtool(as.vector(pvalues), statistic = "pvalue", verbose = FALSE)
+                fdr_adjust_pvalue = fdrtool::fdrtool(as.vector(pvalues), statistic = "pvalue", verbose = FALSE)
                 fdr_adjust_pvalue = fdr_adjust_pvalue$qval
                 dev.off()
             } else {

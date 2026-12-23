@@ -22,7 +22,6 @@
 #' pca_result <- pca.eval(data_matrix, batch_labels, filename = "example", ncomp = 5)
 #' }
 #'
-#' @importFrom mixOmics pca plotIndiv
 #' @export
 pca.eval = function(X, samplelabels, filename = NA, ncomp = 5, center = TRUE, scale = TRUE, legendlocation = "topright", legendcex = 0.5, outloc = getwd()) {
     # Convert input to matrix format
@@ -35,13 +34,11 @@ pca.eval = function(X, samplelabels, filename = NA, ncomp = 5, center = TRUE, sc
         ncomp = 2
     }
     
-    # Perform PCA analysis using mixOmics package
-    metabpcaresultlog2allmetabs5pcs = mixOmics::pca(X, ncomp = ncomp, center = center, scale = scale)
-    result = metabpcaresultlog2allmetabs5pcs
-
-    # Calculate explained variance percentage for each component
-    r1 = 100 * result$explained_variance
-    r1 = round(r1, 2)
+    # Perform PCA
+    if (ncomp > min(dim(X))) {
+        stop("There are not enough samples or features for a PCA.")
+    }
+    result = prcomp(X, center = center, scale. = scale, rank. = ncomp)
 
     # Count samples per batch
     t1 = table(samplelabels)
@@ -90,19 +87,17 @@ pca.eval = function(X, samplelabels, filename = NA, ncomp = 5, center = TRUE, sc
         main_lab = paste("Batch-effect evaluation; \n Batch ~ PC1; p=", round(reg_res[1, 1], 2), "\n Batch ~ PC2; p=", round(reg_res[2, 1], 2), sep = "")
 
         # Plot PC1 vs PC2 with batch coloring
-        pca_res = suppressWarnings(try(plotIndiv(result, col.per.group = unique(col), group = samplelabels, legend = TRUE, ind.names = FALSE, cex.legend = 1, pch = c(21), size.legend = rel(0.8), title = main_lab, size.title = rel(1)), silent = TRUE))
+        batch_colors = col_vec[1:length(t1)]
+        plot_pca_scores(result, c(1, 2), samplelabels, batch_colors, main_lab)
 
-        # Create main label with p-values for PC2 and PC3 association with batch
-        main_lab = paste("Batch-effect evaluation; \n Batch ~ PC2; p=", round(reg_res[2, 1], 2), "\n Batch ~ PC3; p=", round(reg_res[3, 1], 2), sep = "")
+        if (ncomp > 2) {
+            # Create main label with p-values for PC2 and PC3 association with batch
+            main_lab = paste("Batch-effect evaluation; \n Batch ~ PC2; p=", round(reg_res[2, 1], 2), "\n Batch ~ PC3; p=", round(reg_res[3, 1], 2), sep = "")
 
-        # Plot PC2 vs PC3 with batch coloring
-        pca_res = suppressWarnings(try(plotIndiv(result, comp = c(2, 3), col.per.group = unique(col), group = samplelabels, legend = TRUE, ind.names = FALSE, cex.legend = 1, pch = c(21), size.legend = rel(0.8), title = main_lab, size.title = rel(1)), silent = TRUE))
-
-        # Fallback plotting method if standard method fails
-        if (is(pca_res, "try-error")) {
-            pca_res = suppressWarnings(try(plotIndiv(result, col.per.group = unique(col), group = samplelabels, add.legend = TRUE, ind.names = FALSE, pch = c(21), cex = 0.8, main = main_lab), silent = TRUE))
+            # Plot PC2 vs PC3 with batch coloring
+            plot_pca_scores(result, c(2, 3), samplelabels, batch_colors, main_lab)
         }
     }
-    
+
     return(result)
 }
