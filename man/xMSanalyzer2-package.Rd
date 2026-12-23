@@ -21,4 +21,13 @@ Useful links:
 }
 
 }
+\author{
+\strong{Maintainer}: Jiada James Zhan \email{jamesjiadazhan@gmail.com}
+
+Authors:
+\itemize{
+  \item Karan Uppal (Author of the original xMSanalyzer)
+}
+
+}
 \keyword{internal}

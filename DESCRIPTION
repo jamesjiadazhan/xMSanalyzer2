@@ -1,10 +1,11 @@
 Package: xMSanalyzer2
 Type: Package
 Title: Quality Control, Merging and Batch Correction of Untargeted Metabolomics Data
-Version: 2.1.0
+Version: 2.2.0
 Date: 2026-12-23
-Author: Karan Uppal
-Maintainer: Karan Uppal <kuppal2@emory.edu>
+Authors@R: c(
+    person("Jiada James", "Zhan", email = "jamesjiadazhan@gmail.com", role = c("aut", "cre")),
+    person("Karan", "Uppal", role = "aut", comment = "Author of the original xMSanalyzer"))
 Description: Improves untargeted LC-MS metabolomics feature tables made by apLCMS.
     Evaluates samples and features using technical replicates, removes unreliable
     ones, merges the results of different parameter settings, calibrates m/z, matches

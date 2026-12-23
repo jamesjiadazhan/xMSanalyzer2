@@ -51,76 +51,10 @@ find.Unique.mzs.sameset = function(dataA, dataB, mz.thresh = 10, time.thresh = N
     rm(dataB)
     data_b = unique(data_b)
 
-    # Initialize variables (not all used in this function)
-    com_mz_num = 1
-    unique_mz = {}
-    ppm_v = {}
-    rt_v = {}
-    commat = {}
-
-    # Store original column names
-    col.names.dataA = colnames(data_a)
-    col.names.dataB = colnames(data_b)
-
-    # Extract and rename m/z and retention time columns based on alignment tool
-    if (is.na(alignment.tool) == FALSE) {
-        if (alignment.tool == "apLCMS") {
-            # apLCMS format: columns 1-2 are m/z and retention time
-            sample.col.start = 5
-            data_a = data_a[, c(1, 2)]
-            data_b = data_b[, c(1, 2)]
-            col.names.dataA = col.names.dataA[1:2]
-            col.names.dataB = col.names.dataB[1:2]
-            col.names.dataA[1] = "mz"
-            col.names.dataA[2] = "time"
-            col.names.dataB[1] = "mz"
-            col.names.dataB[2] = "time"
-            colnames(data_a) = col.names.dataA
-            colnames(data_b) = col.names.dataB
-        } else {
-            if (alignment.tool == "XCMS") {
-                # XCMS format: columns 1 and 4 are m/z and retention time
-                sample.col.start = 9
-                data_a = data_a[, c(1, 4)]
-                data_b = data_b[, c(1, 4)]
-                col.names.dataA = col.names.dataA[1:2]
-                col.names.dataB = col.names.dataB[1:2]
-                col.names.dataA[1] = "mz"
-                col.names.dataA[2] = "time"
-                col.names.dataB[1] = "mz"
-                col.names.dataB[2] = "time"
-                colnames(data_a) = col.names.dataA
-                colnames(data_b) = col.names.dataB
-            }
-        }
-    } else {
-        # Generic format: assume first column is m/z, second column (if exists) is retention time
-        col.names.dataA[1] = "mz"
-        col.names.dataB[1] = "mz"
-        
-        if (is.na(time.thresh) == FALSE) {
-            col.names.dataA[2] = "time"
-            col.names.dataB[2] = "time"
-            print("Using the 1st column as \"mz\" and 2nd column as \"retention time\"")
-        } else {
-            print("Using the 1st column as \"mz\"")
-        }
-        colnames(data_a) = col.names.dataA
-        colnames(data_b) = col.names.dataB
-    }
-
-    # Ensure data frames and set column names
-    data_a = as.data.frame(data_a)
-    data_b = as.data.frame(data_b)
-    colnames(data_a) = col.names.dataA
-    colnames(data_b) = col.names.dataB
-
-    # Define column names for overlapping features (used by find.Overlapping.mzs)
-    if (is.na(time.thresh) == FALSE) {
-        mznames = c("index.A", "mz.data.A", "time.data.A", "index.B", "mz.data.B", "time.data.B", "time.difference")
-    } else {
-        mznames = c("index.A", "mz.data.A", "index.B", "mz.data.B")
-    }
+    # Find the m/z and retention time columns
+    report_generic_columns(time.thresh, alignment.tool)
+    data_a = standardize_mz_time(data_a, time.thresh, alignment.tool)
+    data_b = standardize_mz_time(data_b, time.thresh, alignment.tool)
 
     # Find overlapping features between the two datasets
     overlap_res = find.Overlapping.mzs(dataA = data_a, dataB = data_b, mz.thresh, time.thresh, alignment.tool)

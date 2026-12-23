@@ -111,6 +111,21 @@ The steps can also be used on their own, for example:
 
 See `help(package = "xMSanalyzer2")` for the full list.
 
+## How the code is organized
+
+All code is in `R/`, one file per exported function. `xMSwrapper.apLCMS.r` runs the whole workflow; a guide to its stages is at the start of the function.
+
+| Part | Files |
+|---|---|
+| Whole workflow | `xMSwrapper.apLCMS.r` |
+| Feature quality | `evaluate.Features.r`, `getCVreplicates.r`, `countpeaks.r`, `check.mz.in.replicates.r` |
+| Sample quality | `evaluate.Samples.r`, `tic.eval.r`, `pca.eval.r`, `runlmreg.r` |
+| Matching and merging | `find.Overlapping.mzs.r`, `find.Unique.mzs.r`, `find.Unique.mzs.sameset.r`, `getVenn.r`, `merge.Results.r` |
+| Target metabolites and m/z calibration | `eval.target.mz.r`, `eval.target.calibratedmz.r`, `get_calibrated_mz_data.r`, `get_mz_error.r`, `get_deltappm.r` |
+| Replicate summaries | `data_summarize.r`, `getSumreplicates.r` |
+| Batch correction | `combat.r`, `MetabComBat.r`, `design.mat.r` |
+| Internal helpers | `utils_matching.r`, `utils_rows.r`, `utils_tables.r`, `plot_utils.r`, `qc_plots.r` |
+
 ## What changed from the original
 
 - Quality scoring, m/z matching and merging use vectorized calculations, and large tables are read and written in parallel. On a mid-sized test dataset, the run time fell from 212 to 31 seconds.
@@ -122,6 +137,10 @@ See `help(package = "xMSanalyzer2")` for the full list.
 
 - This package starts from finished apLCMS tables. The XCMS wrappers, the function that runs apLCMS itself (`apLCMS.align`) and the KEGG annotation of the original xMSanalyzer are not included.
 - The full workflow was tested with three technical replicates per sample. Two replicates and `merge.pairwise = TRUE` were not tested end to end.
+
+## Authors
+
+Jiada James Zhan maintains this version. Karan Uppal wrote the original xMSanalyzer.
 
 ## Citation
 

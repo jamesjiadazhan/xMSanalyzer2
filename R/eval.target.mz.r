@@ -25,7 +25,7 @@ eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10,
     # Alias input data
     feature09 = dataA
     
-    # Overview: Set up reference standard data
+    # Set up reference standard data
     if (is.na(refMZ[1, 1]) == FALSE) {
         # Use provided reference data
         stddata = refMZ
@@ -41,7 +41,7 @@ eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10,
         qcresults = matrix(NA, nrow = nrow(feature09), ncol = 8, dimnames = list(NULL, paste("quality", 1:8, sep = "")))
     }
 
-    # Overview: Handle different data formats based on alignment tool
+    # Handle different data formats based on alignment tool
     col.names.dataA = colnames(feature09)
 
     if (is.na(alignment.tool) == FALSE) {
@@ -67,7 +67,7 @@ eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10,
     # Set up 2x2 plot layout for visualizations
     par(mfrow = c(2, 2))
 
-    # Overview: Find overlaps between experimental data and reference targets
+    # Find overlaps between experimental data and reference targets
     # Uses double the mzthresh for matching (mzthresh * 2)
     overlapres5ppm = getVenn(
         dataA = feature09, 
@@ -108,7 +108,7 @@ eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10,
         cex.main = 0.8
     )
 
-    # Overview: Calculate coefficient of variation (CV) for each matched feature across all samples
+    # Calculate coefficient of variation (CV) for each matched feature across all samples
     cv5ppm = apply(match5ppmdata[, -c(1:(sample.col.start - 1))], 1, function(x) {
         # Replace zeros with NA before CV calculation
         x = replace(x, which(x == 0), NA)
@@ -125,7 +125,7 @@ eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10,
         try(barplot(cv5ppm, cex.names = 0.4, cex.axis = 1, main = main_name, col = "brown", cex.main = 0.7), silent = TRUE)
     }
 
-    # Overview: Calculate total ion current (TIC) per sample
+    # Calculate total ion current (TIC) per sample
     tic = apply(match5ppmdata[, -c(1:(sample.col.start - 1))], 2, function(x) {
         # Replace zeros with NA before summing
         x = replace(x, which(x == 0), NA)
@@ -139,7 +139,7 @@ eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10,
         try(barplot(tic, cex.names = 0.4, cex.axis = 1, main = main_name, col = "brown", cex.main = 0.7), silent = TRUE)
     }
 
-    # Overview: Create pairwise plots of QC metrics
+    # Create pairwise plots of QC metrics
     if (length(overlapres5ppm$common$index.A) > 0) {
         try(plot(
             cbind(
@@ -158,7 +158,7 @@ eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10,
     tic = as.data.frame(tic)
     names(tic) = c("sample_TIC")
 
-    # Overview: Combine experimental features with reference data based on alignment tool
+    # Combine experimental features with reference data based on alignment tool
     if (is.na(alignment.tool) == FALSE) {
         if (alignment.tool == "apLCMS") {
             # apLCMS: combine ref columns with experimental samples
@@ -194,30 +194,15 @@ eval.target.mz = function(dataA, refMZ, feature.eval.result, mzthresh = 10,
     match5ppmdata_int = match5ppmdata[, -c(1:(2 + dim(refMZ)[2]))]
     match5ppmdata_int = apply(match5ppmdata_int, 2, as.numeric)
 
-    # Overview: Calculate m/z errors and generate visualizations if matches exist
+    # Calculate m/z errors and generate visualizations if matches exist
     if (length(overlapres5ppm$common$index.B) > 0) {
-        # Overview: Nested helper function to calculate m/z error in ppm
-        get_mz_error = function(dataA) {
-            dataA = as.data.frame(dataA)
-
-            # Calculate ppm error: 10^6 * (experimental - reference) / reference
-            delta_vec = apply(dataA, 1, function(x) {
-                x[1] = as.numeric(as.character(x[1]))
-                x[2] = as.numeric(as.character(x[2]))
-                ppmerror = 10^6 * (x[2] - x[1]) / (x[2])
-                return(ppmerror)
-            })
-
-            return(delta_vec)
-        }
-
         # Calculate m/z error in ppm between experimental and reference values
         delta_ppm_vec = get_mz_error(match5ppmdata[, c(1, 3)])
 
         # Add error column to the dataset
         match5ppmdata = cbind(match5ppmdata[, 1:4], delta_ppm_vec, match5ppmdata[, -c(1:4)])
 
-        # Overview: Generate barplots for each matched metabolite
+        # Generate barplots for each matched metabolite
         for (i in 1:dim(match5ppmdata_int)[1]) {
             # Calculate m/z error for current feature
             delta_ppm = delta_ppm_vec[i]

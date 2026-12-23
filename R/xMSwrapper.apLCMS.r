@@ -1,7 +1,6 @@
-#' xMSwrapper.apLCMS
+#' Run the complete xMSanalyzer workflow
 #'
-#' Wrapper function based on apLCMS.align, evaluate.Features,
-#' evaluate.Samples, merge.Results, and feat.batch.annotation.
+#' Quality control, merging, m/z calibration and batch correction of finished apLCMS tables.
 #'
 #' The wrapper function includes five stages to utilize information from the technical replicates
 #' to optimize the data extraction process, enhance data quality, search for targeted features/metabolites,
@@ -23,7 +22,7 @@
 #' Users have the option to filter poor quality samples and features based on correlation between technical
 #' replicates and feature reproducibility measures such as PID or CV, respectively.
 #'
-#' @param apLCMS.outloc The folder where apLCMS feature alignment output will be written. For example "C:/apLCMSoutput/"
+#' @param apLCMS.outloc The folder with the apLCMS feature tables, one text file per parameter setting. For example "C:/apLCMSoutput/"
 #' @param xMSanalyzer.outloc The folder where xMSanalyzer output will be written. For example "C:/xMSanalyzeroutput/"
 #' @param minexp.pct If a feature is to be included in the final feature table, it must be present in at least this fraction of spectra. eg: 0.2
 #' @param numnodes Number of computational nodes to use for sample processing. eg: 2
@@ -106,7 +105,33 @@ xMSwrapper.apLCMS = function(
     merge.pairwise = FALSE, min.samp.percent = 0.6, impute.bool = TRUE, summarize.replicates = TRUE,
     summary.method = "median", max.number.of.replicates.with.missingvalue = 1, summary.na.replacement = "zeros", qc_label = NA, data.norm.pipeline = "C") {
 
-    # Initialize logging and setup output directories
+    # How this function is organized. Each part starts with a header line of "=" signs.
+    #
+    #   Setup      Settings, log file, sample information and target list
+    #   Loading    Read the apLCMS tables, one per parameter setting
+    #   Stage 1    CV of each feature and correlation of the replicates, per setting
+    #   Stage 2    Remove unreliable features and samples
+    #   Stage 3a   Merge the settings and choose the best combination
+    #   Stage 3b   Void volume filter, m/z calibration and tables before batch correction
+    #   Stage 4a   Quality reports before batch correction
+    #   Stage 4b   ComBat, and quality reports after batch correction
+    #   Finish     Summary files and returned list
+    #
+    # Main objects:
+    #   data_rpd_all      Feature tables, one per setting
+    #   feateval_list     Feature quality, one table per setting
+    #   union_list        Merged feature tables (Stage 3a)
+    #   d1                Working table. Columns 1-10 describe the feature, the rest are samples
+    #   data_m            Intensities of d1 only
+    #   adjdata2          Table after batch correction, with the same columns as d1
+    #   sampleid_mapping  Sample information: file name, sample ID, batch, covariates
+    #   stddata           Target metabolites
+
+    # ==========================================================================================
+    # Setup
+    # ==========================================================================================
+
+    # Close any open log and create the output folder
     suppressWarnings(suppressWarnings(sink(file = NULL)))
     dir.create(xMSanalyzer.outloc, showWarnings = FALSE)
 
@@ -144,12 +169,10 @@ xMSwrapper.apLCMS = function(
     inp_params = rbind(inp_params, cbind("max.number.of.replicates.with.missingvalue: ", rep.num.max.missing.thresh))
     inp_params = rbind(inp_params, cbind("summary.na.replacement: ", summary.na.replacement))
 
-
     fname = paste(xMSanalyzer.outloc, "/Input_parameters.csv", sep = "")
 
     colnames(inp_params) = c("Parameter", "Value")
     write.csv(inp_params, file = fname, row.names = FALSE)
-
 
     # Generate log filename with timestamp
     x1 = gsub(x1, pattern = ":", replacement = "_")
@@ -193,7 +216,6 @@ xMSwrapper.apLCMS = function(
         stop(paste("ERROR: Not all samples have ", num_replicates, " replicates.", sep = ""))
     }
 
-
     dir.create(apLCMS.outloc, showWarnings = FALSE)
     dir.create(xMSanalyzer.outloc, showWarnings = FALSE)
     setwd(xMSanalyzer.outloc)
@@ -223,7 +245,9 @@ xMSwrapper.apLCMS = function(
         }
     }
     
-    # Stage 1: Read and process apLCMS alignment results
+    # ==========================================================================================
+    # Loading: read the apLCMS tables
+    # ==========================================================================================
     if (is.na(apLCMS.outloc) == TRUE) {
         stop("Undefined value for parameter, apLCMS.outloc. Please define the apLCMS output location.")
     }
@@ -263,7 +287,6 @@ xMSwrapper.apLCMS = function(
         peak_score_list[[i]] = unlist(peak_score_list[[i]])
     }
 
-
     subdir1 = paste(xMSanalyzer.outloc, "/Stage1", sep = "") # QC individual parameter settings
     subdir2 = paste(xMSanalyzer.outloc, "/Stage2", sep = "") # Data filtering
     subdir3 = paste(xMSanalyzer.outloc, "/Stage3a", sep = "") # Data merger/parameter optimization
@@ -282,6 +305,7 @@ xMSwrapper.apLCMS = function(
         dir.create(subdir4b, showWarnings = FALSE)
     }
 
+    # Score of the best merged table so far: number of features - scoreweight * mean CV-based score
     bestscore = -1000000
 
     # change location to the output folder
@@ -311,7 +335,9 @@ xMSwrapper.apLCMS = function(
 
         cat("\n")
 
-        # Stage 1: Evaluate feature and sample quality for each parameter setting
+        # ======================================================================================
+        # Stage 1: evaluate feature and sample quality for each parameter setting
+        # ======================================================================================
         # For each parameter configuration, this evaluates:
         # - Feature reproducibility (CV or PID between technical replicates)
         # - Sample quality (correlation between technical replicates)
@@ -397,6 +423,7 @@ xMSwrapper.apLCMS = function(
                     }
 
                     bad_list = {}
+                    # Turn the positions of bad samples into the columns of all their replicates
                     if (length(bad_samples) > 0) {
                         for (n1 in 1:length(bad_samples))
                         {
@@ -433,7 +460,9 @@ xMSwrapper.apLCMS = function(
         print("*********Stage 2: Quality based filtering of results from each parameter setting based on sample and feature checks********")
         cat("\n")
 
-        # Stage 2: Filter low-quality samples and features
+        # ======================================================================================
+        # Stage 2: remove low-quality samples and features
+        # ======================================================================================
         # Samples with poor replicate correlation and features with high CV/PID are removed
         
         # Find maximum correlation across parameter settings for each sample
@@ -457,7 +486,6 @@ xMSwrapper.apLCMS = function(
             file_name = sapply(strsplit(alignmentresults[[i]], ".txt"), head)
             feat.eval.file = paste(subdir2, "/", file_name, "cor", samp.filt.thresh, fileroot, feat.filt.thresh, deltamzminmax.tol, "ppmmzrangefiltereddata.txt", sep = "")
 
-
             curdata = data_rpd_all[[i]]
             feat.eval.result.mat = feateval_list[[i]]
             if (length(parent_bad_list) > 0) {
@@ -479,7 +507,9 @@ xMSwrapper.apLCMS = function(
             write_feature_table(data_rpd_all[[i]], feat.eval.outfile, numnodes = numnodes)
         }
 
-        # Stage 3a: Merge features detected at different parameter settings
+        # ======================================================================================
+        # Stage 3a: merge features detected at different parameter settings
+        # ======================================================================================
         # This stage combines results from multiple parameter configurations using correlation
         # and statistical tests to identify features with identical intensity profiles
         cat("\n")
@@ -502,7 +532,6 @@ xMSwrapper.apLCMS = function(
                 minrun = sapply(strsplit(as.character(a2), "\\_"), head, n = 2)[1]
                 minrun = as.numeric(minrun)
                 p1 = paste(minrun, "_", minpres, sep = "")
-
 
                 for (j in i:length(alignmentresults)){
                     bool_num = 1
@@ -600,7 +629,6 @@ xMSwrapper.apLCMS = function(
                         # Output merge results
                         write_feature_table(union_list[[num_pairs]], file = paste(subdir3, "/", finalname, sep = ""), numnodes = numnodes)
 
-
                         curres = {}
                         curres = cbind(curres, p1_p2)
                         curres = cbind(curres, dim(union_list[[num_pairs]])[1])
@@ -615,7 +643,6 @@ xMSwrapper.apLCMS = function(
                             best_pair = p1_p2
                         }
 
-
                         curres = cbind(curres, curscore)
                         curres = as.data.frame(curres)
                         finalres = rbind(finalres, curres)
@@ -625,6 +652,7 @@ xMSwrapper.apLCMS = function(
                 }
             }
         } else {
+            # Merge all settings at once: stack their features and merge the stacked table with itself
             data_rpd_all_parameters = {}
             feat.eval.all = {}
             p1_p2 = "pall"
@@ -652,6 +680,7 @@ xMSwrapper.apLCMS = function(
 
             numcols = dim(data_m)[2]
 
+            # Keep features detected in at least minexp.pct of the samples
             data_m[, 5] = data_m[, 5] - 1
             data_m_int = data_m[, -c(1:5, (numcols - 8):numcols)]
             numsamps = dim(data_m_int)[2] / num_replicates
@@ -672,7 +701,6 @@ xMSwrapper.apLCMS = function(
             numsamps = dim(data_m_int)[2] / num_replicates
 
             maxint = row_max_na(data_m_int)
-
 
             union_list[[num_pairs]] = data_m[, c(1:5)]
             union_list[[num_pairs]] = cbind(union_list[[num_pairs]], data_m$numgoodsamples)
@@ -729,7 +757,9 @@ xMSwrapper.apLCMS = function(
         print(paste("********Stage 3b: Generating final (pre-batcheffect correction) untargeted and targeted feature tables using ", best_pair, " results******", sep = ""))
         cat("\n")
 
-        # Stage 3b: Generate final feature tables with quality assessments
+        # ======================================================================================
+        # Stage 3b: final feature tables before batch correction
+        # ======================================================================================
         # This stage processes the best parameter combination to create untargeted and targeted feature tables
         
         d1 = union_list[[best_i]]
@@ -802,7 +832,6 @@ xMSwrapper.apLCMS = function(
         pcor_outfile = paste(subdir4a, "/Pairwise_Pearson_correlation_technical_replicates.txt", sep = "")
         write.table(rsqres, pcor_outfile, sep = "\t", row.names = TRUE)
 
-
         if (is.na(sample_info_file) == FALSE && sample_info_file != "NA") {
             sampleid_mapping[, 1] = gsub(sampleid_mapping[, 1], pattern = filepattern, replacement = "", ignore.case = TRUE)
             cnames = colnames(data_m)
@@ -832,24 +861,8 @@ xMSwrapper.apLCMS = function(
 
                     rsqres_listQC$cor.matrix = round(rsqres_listQC$cor.matrix, 2)
 
-                    r1 = matrix(0, nrow = length(qc_index), ncol = length(qc_index))
-                    diag(r1) = 1
+                    r1 = pairwise_to_matrix(rsqres_listQC$cor.matrix, length(qc_index))
 
-                    start_count = 0
-                    for (r1_row in 1:(length(qc_index) - 1)) {
-                        r1[r1_row, c((r1_row + 1):length(qc_index))] = rsqres_listQC$cor.matrix[, (start_count + 1):(start_count + length(qc_index) - r1_row)]
-
-
-                        start_count = (start_count + length(qc_index) - r1_row)
-                    }
-
-                    r1[lower.tri(r1)] = NA
-
-                    TIC = vector("list", length(qc_index))
-
-                    for (qc_i in 1:length(qc_index)) {
-                        TIC[[qc_i]] = cbind(d1$time, d1_int_qc[, qc_i])
-                    }
                 } else {
                     print("No matches found for the QC samples.")
                     qc_label = NA
@@ -876,7 +889,9 @@ xMSwrapper.apLCMS = function(
         print("Dim data after void time filtering")
         print(dim(d1))
 
-        # Stage 4a: Generate quality control plots and metrics
+        # ======================================================================================
+        # Stage 4a: quality reports before batch correction
+        # ======================================================================================
         # This section creates histograms and visualizations to assess data quality
         
         max_ylim = nrow(d1) + 100
@@ -938,8 +953,6 @@ xMSwrapper.apLCMS = function(
 
             hist(max_rep_mean_cor[, 1], breaks = seq(0, 1, 0.1), main = paste("Histogram for mean Pearson correlation (min: ", min_rep_pcor, "; max: ", max_rep_pcor, ") \n within technical replicates after filtering \n # of files filtered at threshold ", samp.filt.thresh, ": ", filt_samp_names, sep = ""), col = "brown", xlab = "mean replicate Correlation", ylab = "Number of samples", cex.main = 0.7)
         }
-
-
 
         par(mfrow = c(2, 2))
 
@@ -1041,6 +1054,7 @@ xMSwrapper.apLCMS = function(
 
         data_m = d1[, -c(1:10)]
 
+        # Treat zeros as missing values from here on
         if (replacezeroswithNA == TRUE) {
             data_m = replace(as.matrix(data_m), which(data_m == 0), NA)
             d1 = cbind(d1[, c(1:10)], data_m)
@@ -1108,34 +1122,11 @@ xMSwrapper.apLCMS = function(
                 pdfname = "QE_plots_QC_samples_RAW.pdf"
                 pdf(pdfname, width = 12, height = 12)
 
-                tic = apply(d1_int_qc, 2, function(x) {
-                    x = replace(x, which(x == 0), NA)
-                    return(sum(x, na.rm = TRUE))
-                })
+                cv_tic = plot_total_ion_intensity(d1_int_qc, title = paste("Total ion intensity using all features\n for QC samples", sep = ""))
 
-
-                mean_tic = mean(tic)
-                cv_tic = 100 * sd(tic, na.rm = TRUE) / mean(tic, na.rm = TRUE)
-                main_lab = paste("Total ion intensity using all features\n for QC samples\nmean=", round(mean_tic, 2), "\n%CV total ion intensity=", round(cv_tic, 2), sep = "")
-
-                par(mfrow = c(1, 1))
-                barplot(tic, cex.names = 0.4, cex.axis = 1, main = main_lab, col = "brown", cex.main = 0.6)
-
-                N = length(qc_index)
-                cols = rainbow(length(qc_index))
-                lty = 1:N
-                pch = rep(15, N)
-                xlim = range(sapply(TIC, function(x) range(x[, 1])))
-                ylim = range(sapply(TIC, function(x) range(x[, 2])))
-                plot(0, 0, type = "n", xlim = xlim, ylim = ylim, main = "Feature intensity vs Time (QC samples)", xlab = "Retention Time", ylab = "Intensity")
-                for (i in 1:N) {
-                    tic = TIC[[i]]
-                    tic = tic[order(tic[, 1]), ]
-
-                    points(tic[, 1], (tic[, 2]), col = cols[i], pch = pch[i], type = "l")
-                }
-                legend("topleft", paste(class_labels[qc_index]), col = cols, lty = lty, pch = pch, cex = 0.3)
-
+                plot_intensity_vs_time(d1$time, d1_int_qc, class_labels[qc_index],
+                    title = "Feature intensity vs Time (QC samples)"
+                )
 
                 mean_all_rep_pcor = rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)]
                 mean_all_rep_cv = round(cv_tic, 2)
@@ -1187,12 +1178,9 @@ xMSwrapper.apLCMS = function(
 
                         d1_int = d1[, -c(1:10)]
 
-
-
                         X = t(data_matrix[, -c(1:2)])
 
                         data_m = data_matrix[, -c(1:2)]
-
 
                         num_replicates = 1
 
@@ -1210,43 +1198,11 @@ xMSwrapper.apLCMS = function(
                         d1_int_qc = d1_int
                         all_index = seq(1, dim(d1_int)[2])
 
-                        TIC = vector("list", length(all_index))
+                        plot_intensity_vs_time(d1$time, d1_int_qc, class_labels[all_index],
+                            title = "Feature intensity vs Time \n(all samples replicates summarized)"
+                        )
 
-                        for (qc_i in 1:length(all_index)) {
-                            TIC[[qc_i]] = cbind(d1$time, d1_int_qc[, qc_i])
-                        }
-
-                        N = length(all_index)
-                        cols = rainbow(length(all_index))
-                        lty = 1:N
-                        pch = rep(15, N)
-                        xlim = range(sapply(TIC, function(x) range(x[, 1])))
-                        ylim = range(sapply(TIC, function(x) range(x[, 2])))
-                        plot(0, 0, type = "n", xlim = xlim, ylim = ylim, main = "Feature intensity vs Time \n(all samples replicates summarized)", xlab = "Retention Time", ylab = "Intensity")
-                        for (i in 1:N) {
-                            tic = TIC[[i]]
-                            tic = tic[order(tic[, 1]), ]
-
-                            points(tic[, 1], (tic[, 2]), col = cols[i], pch = pch[i], type = "l")
-                        }
-                        legend("topleft", paste(class_labels[all_index]), col = cols, lty = lty, pch = pch, cex = 0.3)
-
-
-                        tic = apply(d1_int_qc, 2, function(x) {
-                            x = replace(x, which(x == 0), NA)
-                            return(sum(x, na.rm = TRUE))
-                        })
-
-
-                        mean_tic = mean(tic)
-
-                        cv_tic = 100 * sd(tic, na.rm = TRUE) / mean(tic, na.rm = TRUE)
-
-                        main_lab = paste("Total ion intensity using all features\n for all samples (replicate ", summary.method, " summarization)\nmean=", round(mean_tic, 2), "\n%CV total ion intensity=", round(cv_tic, 2), sep = "")
-
-                        par(mfrow = c(1, 1))
-                        barplot(tic, cex.names = 0.4, cex.axis = 1, main = main_lab, col = "brown", cex.main = 0.6)
-
+                        cv_tic = plot_total_ion_intensity(d1_int_qc, title = paste("Total ion intensity using all features\n for all samples (replicate ", summary.method, " summarization)", sep = ""))
 
                         rsqres_listQC = evaluate.Samples(d1_int_qc, numreplicates = length(all_index), alignment.tool = NA, cormethod, missingvalue, ignore.missing)
 
@@ -1255,16 +1211,7 @@ xMSwrapper.apLCMS = function(
                         mean_avg_raw_pcor = rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)]
                         mean_avg_raw_cv = round(cv_tic, 2)
 
-                        r2 = matrix(0, nrow = length(all_index), ncol = length(all_index))
-                        diag(r2) = 1
-                        start_count = 0
-                        for (r1_row in 1:(length(all_index) - 1)) {
-                            r2[r1_row, c((r1_row + 1):length(all_index))] = rsqres_listQC$cor.matrix[, (start_count + 1):(start_count + length(all_index) - r1_row)]
-                            start_count = (start_count + length(all_index) - r1_row)
-                        }
-
-
-                        r2[lower.tri(r2)] = NA
+                        r2 = pairwise_to_matrix(rsqres_listQC$cor.matrix, length(all_index))
 
                         cor_mainlab = paste("Pairwise Pearson correlation \n within all samples (post replicate ", summary.method, " summarization) \n mean: ", rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)], "; range: ", min(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), " to ", max(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), sep = "")
 
@@ -1290,45 +1237,14 @@ xMSwrapper.apLCMS = function(
 
                                 d1_int_qc = d1_int[, qc_index]
 
-                                TIC = vector("list", length(qc_index))
-
-                                for (qc_i in 1:length(qc_index)) {
-                                    TIC[[qc_i]] = cbind(d1$time, d1_int_qc[, qc_i])
-                                }
-
-                                N = length(qc_index)
-                                cols = rainbow(length(qc_index))
-                                lty = 1:N
-                                pch = rep(15, N)
-                                xlim = range(sapply(TIC, function(x) range(x[, 1])))
-                                ylim = range(sapply(TIC, function(x) range(x[, 2])))
-                                plot(0, 0, type = "n", xlim = xlim, ylim = ylim, main = paste("Feature intensity vs Time \n(QC samples; replicate ", summary.method, " summarization)", sep = ""), xlab = "Retention Time", ylab = "Intensity")
-                                for (i in 1:N) {
-                                    tic = TIC[[i]]
-                                    tic = tic[order(tic[, 1]), ]
-
-                                    points(tic[, 1], (tic[, 2]), col = cols[i], pch = pch[i], type = "l")
-                                }
-
-                                legend("topleft", paste(class_labels[qc_index]), col = cols, lty = lty, pch = pch, cex = 0.3)
+                                plot_intensity_vs_time(d1$time, d1_int_qc, class_labels[qc_index],
+                                    title = paste("Feature intensity vs Time \n(QC samples; replicate ", summary.method, " summarization)", sep = "")
+                                )
 
                                 print("QC file index")
                                 print(qc_index)
 
-                                tic = apply(d1_int_qc, 2, function(x) {
-                                    x = replace(x, which(x == 0), NA)
-                                    return(sum(x, na.rm = TRUE))
-                                })
-
-
-                                mean_tic = mean(tic)
-
-                                cv_tic = 100 * sd(tic, na.rm = TRUE) / mean(tic, na.rm = TRUE)
-
-                                main_lab = paste("Total ion intensity using all features\n for QC samples (replicate ", summary.method, " summarization)\nmean=", round(mean_tic, 2), "\n%CV total ion intensity=", round(cv_tic, 2), sep = "")
-
-                                par(mfrow = c(1, 1))
-                                barplot(tic, cex.names = 0.4, cex.axis = 1, main = main_lab, col = "brown", cex.main = 0.6)
+                                cv_tic = plot_total_ion_intensity(d1_int_qc, title = paste("Total ion intensity using all features\n for QC samples (replicate ", summary.method, " summarization)", sep = ""))
 
                                 rsqres_listQC = evaluate.Samples(d1_int_qc, numreplicates = length(qc_index), alignment.tool = NA, cormethod, missingvalue, ignore.missing)
 
@@ -1344,20 +1260,7 @@ xMSwrapper.apLCMS = function(
                                 } else {
                                     rnames_qc_results = c(rnames_qc_results, "RAW after median summarization")
                                 }
-                                r2 = matrix(0, nrow = length(qc_index), ncol = length(qc_index))
-
-                                diag(r2) = 1
-
-                                start_count = 0
-                                for (r1_row in 1:(length(qc_index) - 1))
-                                {
-                                    r2[r1_row, c((r1_row + 1):length(qc_index))] = rsqres_listQC$cor.matrix[, (start_count + 1):(start_count + length(qc_index) - r1_row)]
-
-
-                                    start_count = (start_count + length(qc_index) - r1_row) 
-                                }
-
-                                r2[lower.tri(r2)] = NA 
+                                r2 = pairwise_to_matrix(rsqres_listQC$cor.matrix, length(qc_index))
 
                                 cor_mainlab = paste("Pairwise Pearson correlation \n within QC samples (averaged) \n mean: ", rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)], "; range: ", min(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), " to ", max(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), sep = "")
 
@@ -1375,7 +1278,9 @@ xMSwrapper.apLCMS = function(
 
             try(dev.off(), silent = TRUE)
 
-            # Stage 4b: Apply ComBat batch effect correction if multiple batches detected #########################################################################################
+            # ==================================================================================
+            # Stage 4b: ComBat batch correction, if there are several batches
+            # ==================================================================================
             if (length(batch_levels) > 1) {
                 cat("\n")
                 print(paste("Stage 4b: ComBat processing and post-ComBat QC evaluation using ", best_pair, " results", sep = ""))
@@ -1455,8 +1360,6 @@ xMSwrapper.apLCMS = function(
                 adjdata2 = round(adjdata2, 1)
                 adjdata2 = cbind(d1[, c(1:4)], adjdata2)
 
-
-
                 adjdata2$time = round(adjdata2$time, 1)
                 adjdata2$mz = round(adjdata2$mz, 4)
 
@@ -1496,7 +1399,6 @@ xMSwrapper.apLCMS = function(
 
                 maxint = row_max_na(adjdata2[, -c(1:4)])
 
-
                 feat.eval.result = evaluate.Features(adjdata2,
                     numreplicates = num_replicates, min.samp.percent = min.samp.percent,
                     alignment.tool = "apLCMS", impute.bool = impute.bool, peak_scores = d1$PeakScore
@@ -1514,7 +1416,6 @@ xMSwrapper.apLCMS = function(
                 tic.eval(adjdata2[, -c(1:10)], outloc = subdir4b)
 
                 X = t(adjdata2[, -c(1:10)])
-
 
                 X = as.matrix(X)
                 X = replace(as.matrix(X), which(is.na(X) == TRUE), 0)
@@ -1546,8 +1447,9 @@ xMSwrapper.apLCMS = function(
 
         try(dev.off(), silent = TRUE)
 
-        # Stage 4: Batch-effect evaluation and quality control #########################################################################################
-        # This section evaluates batch-effect correction and assesses data quality using QC samples
+        # ======================================================================================
+        # Stage 4b, continued: quality of the QC samples after batch correction
+        # ======================================================================================
         if (length(batch_levels) > 1) {
             if (is.na(qc_label) == FALSE) {
                 qc_label = tolower(qc_label)
@@ -1576,51 +1478,18 @@ xMSwrapper.apLCMS = function(
 
                     d1_int_qc = d1_int[, qc_index]
 
-                    TIC = vector("list", length(qc_index))
-
-                    for (qc_i in 1:length(qc_index)) {
-                        TIC[[qc_i]] = cbind(d1$time, d1_int_qc[, qc_i])
-                    }
-
-                    N = length(qc_index)
-                    cols = rainbow(length(qc_index))
-                    lty = 1:N
-                    pch = rep(15, N)
-                    xlim = range(sapply(TIC, function(x) range(x[, 1])))
-                    ylim = range(sapply(TIC, function(x) range(x[, 2])))
-                    plot(0, 0, type = "n", xlim = xlim, ylim = ylim, main = paste("Feature intensity vs Time \n(QC samples ", mainlab_C, ")", sep = ""), xlab = "Retention Time", ylab = "Intensity")
-                    for (i in 1:N) {
-                        tic = TIC[[i]]
-                        tic = tic[order(tic[, 1]), ]
-
-                        points(tic[, 1], (tic[, 2]), col = cols[i], pch = pch[i], type = "l")
-                    }
-                    legend("topleft", paste(class_labels[qc_index]), col = cols, lty = lty, pch = pch, cex = 0.3)
-
-
+                    plot_intensity_vs_time(d1$time, d1_int_qc, class_labels[qc_index],
+                        title = paste("Feature intensity vs Time \n(QC samples ", mainlab_C, ")", sep = "")
+                    )
 
                     print("QC file index")
                     print(qc_index)
 
-                    tic = apply(d1_int_qc, 2, function(x) {
-                        x = replace(x, which(x == 0), NA)
-                        return(sum(x, na.rm = TRUE))
-                    })
-
-
-                    mean_tic = mean(tic)
-
-                    cv_tic = 100 * sd(tic, na.rm = TRUE) / mean(tic, na.rm = TRUE)
-
-                    main_lab = paste("Total ion intensity using all features\n for QC samples after ", mainlab_C, ")", "\nmean=", round(mean_tic, 2), "\n%CV total ion intensity=", round(cv_tic, 2), sep = "")
-
-                    par(mfrow = c(1, 1))
-                    barplot(tic, cex.names = 0.4, cex.axis = 1, main = main_lab, col = "brown", cex.main = 0.6)
+                    cv_tic = plot_total_ion_intensity(d1_int_qc, title = paste("Total ion intensity using all features\n for QC samples after ", mainlab_C, ")", sep = ""))
 
                     rsqres_listQC = evaluate.Samples(d1_int_qc, numreplicates = length(qc_index), alignment.tool = NA, cormethod, missingvalue, ignore.missing)
 
                     rsqres_listQC$cor.matrix = round(rsqres_listQC$cor.matrix, 2)
-
 
                     mean_combat_pcor = rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)]
                     mean_combat_cv = round(cv_tic, 2)
@@ -1633,19 +1502,7 @@ xMSwrapper.apLCMS = function(
                         rnames_qc_results = c(rnames_qc_results, "ComBat")
                     }
 
-                    r2 = matrix(0, nrow = length(qc_index), ncol = length(qc_index))
-
-                    diag(r2) = 1
-
-                    start_count = 0
-                    for (r1_row in 1:(length(qc_index) - 1)){
-                        r2[r1_row, c((r1_row + 1):length(qc_index))] = rsqres_listQC$cor.matrix[, (start_count + 1):(start_count + length(qc_index) - r1_row)]
-
-
-                        start_count = (start_count + length(qc_index) - r1_row) 
-                    }
-
-                    r2[lower.tri(r2)] = NA 
+                    r2 = pairwise_to_matrix(rsqres_listQC$cor.matrix, length(qc_index))
                     cor_mainlab = paste("Pairwise Pearson correlation \n within QC samples (after ComBat) \n mean: ", rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)], "; range: ", min(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), " to ", max(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), sep = "")
 
                     plot_correlation_heatmap(r2, cor_mainlab)
@@ -1656,6 +1513,7 @@ xMSwrapper.apLCMS = function(
                     try(dev.off(), silent = TRUE)
                 }
 
+                # CA pipeline: summarize the replicates after ComBat
                 if (data.norm.pipeline == "CA" && summarize.replicates == TRUE) {
                     sampleid_mapping = sampleid_mapping[seq(1, dim(adjdata2[, -c(1:10)])[2], num_replicates), ]
 
@@ -1717,48 +1575,14 @@ xMSwrapper.apLCMS = function(
 
                             d1_int_qc = d1_int[, qc_index]
 
-                            TIC = vector("list", length(qc_index))
-
-                            for (qc_i in 1:length(qc_index)) {
-                                TIC[[qc_i]] = cbind(d1$time, d1_int_qc[, qc_i])
-                            }
-
-                            N = length(qc_index)
-                            cols = rainbow(length(qc_index))
-                            lty = 1:N
-                            pch = rep(15, N)
-                            xlim = range(sapply(TIC, function(x) range(x[, 1])))
-                            ylim = range(sapply(TIC, function(x) range(x[, 2])))
-                            main_text = paste("Feature intensity vs Time \n(QC samples ComBat+replicate ", summary.method, " summarization)", sep = "")
-                            plot(0, 0, type = "n", xlim = xlim, ylim = ylim, main = main_text, xlab = "Retention Time", ylab = "Intensity")
-                            for (i in 1:N) {
-                                tic = TIC[[i]]
-                                tic = tic[order(tic[, 1]), ]
-
-                                points(tic[, 1], (tic[, 2]), col = cols[i], pch = pch[i], type = "l")
-                            }
-                            legend("topleft", paste(class_labels[qc_index]), col = cols, lty = lty, pch = pch, cex = 0.3)
-
-
+                            plot_intensity_vs_time(d1$time, d1_int_qc, class_labels[qc_index],
+                                title = paste("Feature intensity vs Time \n(QC samples ComBat+replicate ", summary.method, " summarization)", sep = "")
+                            )
 
                             print("QC file index")
                             print(qc_index)
 
-                            tic = apply(d1_int_qc, 2, function(x) {
-                                x = replace(x, which(x == 0), NA)
-                                return(sum(x, na.rm = TRUE))
-                            })
-
-
-                            mean_tic = mean(tic)
-
-                            cv_tic = 100 * sd(tic, na.rm = TRUE) / mean(tic, na.rm = TRUE)
-
-                            main_lab = paste("Total ion intensity using all features\n for QC samples (ComBat+replicate ", summary.method, " summarization)\nmean=", round(mean_tic, 2), "\n%CV total ion intensity=", round(cv_tic, 2), sep = "")
-
-                            par(mfrow = c(1, 1))
-                            barplot(tic, cex.names = 0.4, cex.axis = 1, main = main_lab, col = "brown", cex.main = 0.6)
-
+                            cv_tic = plot_total_ion_intensity(d1_int_qc, title = paste("Total ion intensity using all features\n for QC samples (ComBat+replicate ", summary.method, " summarization)", sep = ""))
 
                             rsqres_listQC = evaluate.Samples(d1_int_qc, numreplicates = length(qc_index), alignment.tool = NA, cormethod, missingvalue, ignore.missing)
 
@@ -1771,19 +1595,7 @@ xMSwrapper.apLCMS = function(
 
                             rnames_qc_results = c(rnames_qc_results, paste("ComBat+", summary.method, " summarization (CA)", sep = ""))
 
-                            r2 = matrix(0, nrow = length(qc_index), ncol = length(qc_index))
-
-                            diag(r2) = 1
-
-                            start_count = 0
-                            for (r1_row in 1:(length(qc_index) - 1)){
-                                r2[r1_row, c((r1_row + 1):length(qc_index))] = rsqres_listQC$cor.matrix[, (start_count + 1):(start_count + length(qc_index) - r1_row)]
-
-
-                                start_count = (start_count + length(qc_index) - r1_row) 
-                            }
-
-                            r2[lower.tri(r2)] = NA 
+                            r2 = pairwise_to_matrix(rsqres_listQC$cor.matrix, length(qc_index))
                             cor_mainlab = paste("Pairwise Pearson correlation \n within QC samples (ComBat+ replicate ", summary.method, " summarization) \n mean: ", rsqres_listQC$cor.matrix[length(rsqres_listQC$cor.matrix)], "; range: ", min(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), " to ", max(rsqres_listQC$cor.matrix[-length(rsqres_listQC$cor.matrix)]), sep = "")
 
                             plot_correlation_heatmap(r2, cor_mainlab)
@@ -1798,7 +1610,6 @@ xMSwrapper.apLCMS = function(
             }
         }
 
-
         # Write QC evaluation report if QC samples were identified
         if (is.na(qc_label) == FALSE) {
             if (length(qc_res_mat) > 0) {
@@ -1811,7 +1622,9 @@ xMSwrapper.apLCMS = function(
         print("*************Processing complete**********")
     }
 
-    # Finalize output and cleanup
+    # ==========================================================================================
+    # Finish: close the log, describe the outputs and return the results
+    # ==========================================================================================
     suppressWarnings(sink(file = NULL))
     sm = as.data.frame(sm)
     colnames(sm) = "Output_description"

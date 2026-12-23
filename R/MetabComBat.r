@@ -16,6 +16,7 @@ MetabComBat = function(dat, saminfo, type = 'txt', write = T, covariates = 'all'
         return('ERROR: Sample Information File does not have a Batch column!')
     }
 
+    # Separate the feature description from the intensities
     if (skip > 0) {
         geneinfo = as.matrix(dat[, 1:skip])
         dat = dat[, -c(1:skip)]
@@ -60,6 +61,7 @@ MetabComBat = function(dat, saminfo, type = 'txt', write = T, covariates = 'all'
         stop('ERROR: Sample Information File and Data Array Names are not the same!');return('ERROR: Sample Information File and Data Array Names are not the same!')
     }
 
+    # Put the sample information in the order of the intensity columns
     saminfo = saminfo[tmp, ]
 
     if (any(covariates != 'all')) {
@@ -124,13 +126,14 @@ MetabComBat = function(dat, saminfo, type = 'txt', write = T, covariates = 'all'
 
         numfeats = length(B.hat) / length(n.batches)
         dim(B.hat) = dim(matrix(0, nrow = length(n.batches), ncol = numfeats))
-    } # Standarization Model
+    } # Standardization model
 
     # rows: number of batches; columns: number of metabs
     print("standardization done")
     print(dim(B.hat))
 
 
+    # Overall mean and variance of each feature, used to standardize it
     grand.mean = t(n.batches / n.array) %*% B.hat[1:n.batch, ]
     if (!NAs) {
         var.pooled = ((dat - t(design %*% B.hat))^2) %*% rep(1 / n.array, n.array)
@@ -171,6 +174,7 @@ MetabComBat = function(dat, saminfo, type = 'txt', write = T, covariates = 'all'
         m = mean(gamma.hat); s2 = var(gamma.hat); (m * s2 + m^3) / s2
     }
 
+    # a and b describe the inverse gamma prior of the batch variances
     a.prior = apply(delta.hat, 1, aprior)
     b.prior = apply(delta.hat, 1, bprior)
 

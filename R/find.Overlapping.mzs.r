@@ -57,63 +57,10 @@ find.Overlapping.mzs = function(dataA, dataB, mz.thresh = 10, time.thresh = NA, 
     rm(dataA)
     rm(dataB)
 
-    # Store original column names
-    col.names.dataA = colnames(data_a)
-    col.names.dataB = colnames(data_b)
-
-    # Extract and rename m/z and retention time columns based on alignment tool
-    if (is.na(alignment.tool) == FALSE) {
-        if (alignment.tool == "apLCMS") {
-            # apLCMS format: columns 1-2 are m/z and retention time
-            sample.col.start = 5
-            data_a = data_a[, c(1, 2)]
-            data_b = data_b[, c(1, 2)]
-            col.names.dataA = col.names.dataA[1:2]
-            col.names.dataB = col.names.dataB[1:2]
-            col.names.dataA[1] = "mz"
-            col.names.dataA[2] = "time"
-            col.names.dataB[1] = "mz"
-            col.names.dataB[2] = "time"
-            colnames(data_a) = col.names.dataA
-            colnames(data_b) = col.names.dataB
-        } else {
-            if (alignment.tool == "XCMS") {
-                # XCMS format: columns 1 and 4 are m/z and retention time
-                sample.col.start = 9
-                data_a = data_a[, c(1, 4)]
-                data_b = data_b[, c(1, 4)]
-                col.names.dataA = col.names.dataA[1:2]
-                col.names.dataB = col.names.dataB[1:2]
-                col.names.dataA[1] = "mz"
-                col.names.dataA[2] = "time"
-                col.names.dataB[1] = "mz"
-                col.names.dataB[2] = "time"
-                colnames(data_a) = col.names.dataA
-                colnames(data_b) = col.names.dataB
-            }
-        }
-    } else {
-        # Generic format: assume first column is m/z, second column (if exists) is retention time
-        sample.col.start = 3
-        col.names.dataA[1] = "mz"
-        col.names.dataB[1] = "mz"
-        
-        if (is.na(time.thresh) == FALSE) {
-            col.names.dataA[2] = "time"
-            col.names.dataB[2] = "time"
-            print("Using the 1st column as \"mz\" and 2nd column as \"retention time\"")
-        } else {
-            print("Using the 1st column as \"mz\"")
-        }
-        colnames(data_a) = col.names.dataA
-        colnames(data_b) = col.names.dataB
-    }
-
-    # Ensure data frames and set column names
-    data_a = as.data.frame(data_a)
-    data_b = as.data.frame(data_b)
-    colnames(data_a) = col.names.dataA
-    colnames(data_b) = col.names.dataB
+    # Find the m/z and retention time columns
+    report_generic_columns(time.thresh, alignment.tool)
+    data_a = standardize_mz_time(data_a, time.thresh, alignment.tool)
+    data_b = standardize_mz_time(data_b, time.thresh, alignment.tool)
 
     # Define column names for output matrix based on whether retention time is used
     if (is.na(time.thresh) == FALSE) {
@@ -133,9 +80,12 @@ find.Overlapping.mzs = function(dataA, dataB, mz.thresh = 10, time.thresh = NA, 
     }
     index_a = rep(index_a, num_matches)
     index_b = sorted_b[sequence(num_matches, from = windows$lo)]
-    ord = order(index_a, index_b)
-    index_a = index_a[ord]
-    index_b = index_b[ord]
+    if (is.unsorted(sorted_b)) {
+        # Dataset B was not sorted by m/z, so put the matches of each feature in index order
+        ord = order(index_a, index_b)
+        index_a = index_a[ord]
+        index_b = index_b[ord]
+    }
 
     # Position of each match among the matches of the same feature in A
     match_num = sequence(num_matches[num_matches > 0])

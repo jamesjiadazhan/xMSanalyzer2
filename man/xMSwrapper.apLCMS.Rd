@@ -2,7 +2,7 @@
 % Please edit documentation in R/xMSwrapper.apLCMS.r
 \name{xMSwrapper.apLCMS}
 \alias{xMSwrapper.apLCMS}
-\title{xMSwrapper.apLCMS}
+\title{Run the complete xMSanalyzer workflow}
 \usage{
 xMSwrapper.apLCMS(
   apLCMS.outloc,
@@ -42,7 +42,7 @@ xMSwrapper.apLCMS(
 )
 }
 \arguments{
-\item{apLCMS.outloc}{The folder where apLCMS feature alignment output will be written. For example "C:/apLCMSoutput/"}
+\item{apLCMS.outloc}{The folder with the apLCMS feature tables, one text file per parameter setting. For example "C:/apLCMSoutput/"}
 
 \item{xMSanalyzer.outloc}{The folder where xMSanalyzer output will be written. For example "C:/xMSanalyzeroutput/"}
 
@@ -138,8 +138,7 @@ A list containing:
   \item{final.targeted.feat.table.combat}{Final targeted feature table after ComBat correction}
 }
 \description{
-Wrapper function based on apLCMS.align, evaluate.Features,
-evaluate.Samples, merge.Results, and feat.batch.annotation.
+Quality control, merging, m/z calibration and batch correction of finished apLCMS tables.
 }
 \details{
 The wrapper function includes five stages to utilize information from the technical replicates

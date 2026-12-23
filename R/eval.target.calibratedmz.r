@@ -24,7 +24,7 @@ eval.target.calibratedmz = function(dataA, refMZ, feature.eval.result, mzthresh 
     # Alias input data
     feature09 = dataA
     
-    # Overview: Set up reference standard data
+    # Set up reference standard data
     if (is.na(refMZ[1, 1]) == FALSE) {
         # Use provided reference data
         stddata = refMZ
@@ -36,7 +36,7 @@ eval.target.calibratedmz = function(dataA, refMZ, feature.eval.result, mzthresh 
     
     qcresults = feature.eval.result
 
-    # Overview: Handle different data formats based on alignment tool
+    # Handle different data formats based on alignment tool
     col.names.dataA = colnames(feature09)
 
     if (is.na(alignment.tool) == FALSE) {
@@ -62,7 +62,7 @@ eval.target.calibratedmz = function(dataA, refMZ, feature.eval.result, mzthresh 
     # Set up 2x2 plot layout for visualizations
     par(mfrow = c(2, 2))
 
-    # Overview: Find overlaps between experimental data and reference targets
+    # Find overlaps between experimental data and reference targets
     # Uses double the mzthresh for matching (mzthresh * 2)
     overlapres5ppm = getVenn(
         dataA = feature09, 
@@ -98,7 +98,7 @@ eval.target.calibratedmz = function(dataA, refMZ, feature.eval.result, mzthresh 
         cex.main = 0.8
     )
 
-    # Overview: Combine experimental features with reference data based on alignment tool
+    # Combine experimental features with reference data based on alignment tool
     if (is.na(alignment.tool) == FALSE) {
         if (alignment.tool == "apLCMS") {
             # apLCMS: combine ref columns with experimental samples
@@ -139,7 +139,7 @@ eval.target.calibratedmz = function(dataA, refMZ, feature.eval.result, mzthresh 
     match5ppmdata_int = match5ppmdata[, -c(1:(2 + dim(refMZ)[2]))]
     match5ppmdata_int = apply(match5ppmdata_int, 2, as.numeric)
 
-    # Overview: Calculate m/z errors and generate visualizations if matches exist
+    # Calculate m/z errors and generate visualizations if matches exist
     if (length(overlapres5ppm$common$index.B) > 0) {
         # Calculate m/z error in ppm between experimental and reference values
         delta_ppm_vec = get_mz_error(match5ppmdata[, c(1, 3)])
@@ -147,7 +147,7 @@ eval.target.calibratedmz = function(dataA, refMZ, feature.eval.result, mzthresh 
         # Add error column to the dataset
         match5ppmdata = cbind(match5ppmdata[, 1:4], delta_ppm_vec, match5ppmdata[, -c(1:4)])
 
-        # Overview: Generate barplots for each matched metabolite
+        # Generate barplots for each matched metabolite
         for (i in 1:dim(match5ppmdata_int)[1]) {
             # Calculate m/z error for current feature
             delta_ppm = delta_ppm_vec[i]

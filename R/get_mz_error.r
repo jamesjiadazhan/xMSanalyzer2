@@ -1,3 +1,4 @@
+# m/z error in ppm of each row (internal). Column 1: measured m/z, column 2: reference m/z.
 get_mz_error = function(dataA) {
     dataA = as.data.frame(dataA)
 
