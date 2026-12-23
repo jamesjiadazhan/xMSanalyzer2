@@ -43,119 +43,47 @@ evaluate.Features = function(curdata, numreplicates, min.samp.percent = 0.6,
         }
         
         # Separate metadata from intensity data
-        curdata_mz_rt_info = curdata[, c(1:col_end)]
         curdata = curdata[, -c(1:col_end)]
         numfeats = dim(curdata)[1]
         numsamp = dim(curdata)[2]
 
-        # Calculate log10 of maximum intensity for each feature
-        maxint = apply(curdata, 1, function(x) {
-            max(x, na.rm = TRUE)
-        })
-        maxint = log(maxint, 10)
-
-        # Clean up sample names
-        rnames = colnames(curdata)
-        rnames = gsub(".cdf", "", rnames, ignore.case = TRUE)
-        quantcolnames = c("min", "first_quartile", "median", "mean", "third_quartile", "max")
-
         # Overview: Calculate PID for each feature across all duplicate pairs
         if (numreplicates > 1) {
-            resvec_1 = lapply(1:numfeats, function(r) {
-                newrow = c()
-                finalmat = c()
-                no_value = 0
-                goodsamps = 0
-                
-                # Iterate through duplicate pairs (assuming pairs are consecutive)
-                for (samp in seq(1, numsamp, 2)) {
-                    i = samp
-                    j = i + 1
-                    int1 = curdata[r, i]
-                    int2 = curdata[r, j]
+            # Duplicates are in consecutive columns
+            curdata = as.matrix(curdata)
+            first_rep = seq(1, numsamp, 2)
+            int1 = curdata[, first_rep, drop = FALSE]
+            int2 = curdata[, first_rep + 1, drop = FALSE]
 
-                    curdata_int = curdata[r, c(i:j)]
-                    
-                    # Check for missing values in the pair
-                    if (is.na(missingvalue) == TRUE) {
-                        check_zeros = which(is.na(curdata_int) == TRUE)
-                    } else {
-                        check_zeros = which(curdata_int == missingvalue)
-                    }
-
-                    if (length(check_zeros) > 0) {
-                        # Set PID to NA if any replicate is missing
-                        replicate_diff = NA
-                        no_value = no_value + 1
-                    } else {
-                        # Calculate PID: 100 * |int1 - int2| / mean(int1, int2)
-                        replicate_diff = 100 * (abs(int1 - int2) / mean(c(int1, int2)))
-                        goodsamps = goodsamps + 1
-                    }
-                    newrow = cbind(newrow, replicate_diff)
-                }
-
-                # Get indices of NA PIDs
-                na_ind = which(is.na(newrow) == TRUE)
-
-                # Get quantile summary of PID using only non-NA values
-                if (length(na_ind) > 0) {
-                    sumrow = summary(as.vector(newrow[-na_ind]))
-                } else {
-                    sumrow = summary(as.vector(newrow))
-                }
-
-                # Set default value if insufficient data
-                if (length(sumrow) < 6) {
-                    for (i in 1:6) {
-                        sumrow[i] = 200
-                    }
-                }
-                names(sumrow) = quantcolnames
-
-                finalmat = rbind(finalmat, c(unlist(sumrow), goodsamps))
-                return(finalmat)
-            })
-
-            # Combine results from all features
-            final_set = c()
-            for (i in 1:length(resvec_1)) {
-                if (length(resvec_1[[i]]) > 1) {
-                    final_set = rbind(final_set, resvec_1[[i]])
-                }
+            # Only pairs with both replicates detected are used
+            if (is.na(missingvalue) == TRUE) {
+                complete = !is.na(int1) & !is.na(int2)
+            } else {
+                complete = !(int1 %in% missingvalue) & !(int2 %in% missingvalue)
             }
 
-            # Clean up results data frame
-            final_set = as.data.frame(final_set)
-            rownames(final_set) = NULL
-            final_set = apply(final_set, 2, as.numeric)
-            final_set = as.data.frame(final_set)
+            # PID: 100 * |int1 - int2| / mean(int1, int2)
+            pair_mean = (int1 + int2) / 2
+            pair_mean = pair_mean + ((int1 - pair_mean) + (int2 - pair_mean)) / 2
+            pid_mat = 100 * (abs(int1 - int2) / pair_mean)
+            pid_mat[!complete] = NA
+            goodsamps = rowSums(matrix(complete, nrow = numfeats))
+
+            # Quantile summary per feature; default value if there is no complete pair
+            final_set = row_summary(pid_mat)
+            if (any(goodsamps == 0)) {
+                # Results have always been rounded to 15 significant digits in this case
+                final_set[] = as.numeric(as.character(final_set))
+                final_set[goodsamps == 0, ] = 200
+            }
+            final_set = as.data.frame(cbind(final_set, unname(goodsamps)))
 
             colnames(final_set) = c("min", "first_quartile", "median", "mean", "third_quartile", "max", "numgoodsamples")
-            numsamp = numsamp / 2
-            
-            # Overview: Extract m/z range information based on alignment tool
-            mz_min_max = cbind(curdata_mz_rt_info[, 1], curdata_mz_rt_info[, 1])
-            if (alignment.tool == "apLCMS") {
-                mz_min_max = cbind(curdata_mz_rt_info[, 3], curdata_mz_rt_info[, 4])
-            } else if (alignment.tool == "XCMS") {
-                mz_min_max = cbind(curdata_mz_rt_info[, 2], curdata_mz_rt_info[, 3])
-            }
-            mz_min_max = as.data.frame(mz_min_max)
-
-            # Calculate m/z delta ppm
-            deltappm_res = apply(mz_min_max, 1, get_deltappm)
-            delta_cv_range = as.numeric(final_set$max) - as.numeric(final_set$min) + 0.1
-
             # Overview: Count non-missing values for each feature
             if (is.na(missingvalue) == TRUE) {
-                num_tot_nonzeros = apply(curdata, 1, function(x) {
-                    length(which(is.na(x) == FALSE))
-                })
+                num_tot_nonzeros = rowSums(!is.na(curdata))
             } else {
-                num_tot_nonzeros = apply(curdata, 1, function(x) {
-                    length(which(x > missingvalue))
-                })
+                num_tot_nonzeros = rowSums(curdata > missingvalue, na.rm = TRUE)
             }
 
             # Overview: Calculate Qscore as quality metric combining reproducibility and detection frequency

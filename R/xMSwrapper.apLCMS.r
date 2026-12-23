@@ -235,24 +235,23 @@ xMSwrapper.apLCMS = function(
     alignmentresults = list.files(".", "*.txt")
     print(alignmentresults)
     for (i in 1:length(alignmentresults)) {
-        data_rpd_all[[i]] = read.table(paste(apLCMS.outloc, "/", alignmentresults[i], sep = ""), header = TRUE)
-        data_rpd_all[[i]] = unique(data_rpd_all[[i]])
+        data_rpd_all[[i]] = read_feature_table(paste(apLCMS.outloc, "/", alignmentresults[i], sep = ""), numnodes)
+        data_rpd_all[[i]] = unique_rows(data_rpd_all[[i]])
         peak_score_list[[i]] = rep(1, nrow(data_rpd_all[[i]]))
     }
 
     print("Filenames for apLCMS feature tables:")
     print(alignmentresults)
     for (i in 1:length(alignmentresults)) {
-
-        data_rpd_all[[i]] = unique(data_rpd_all[[i]])
         l1 = dim(data_rpd_all[[i]])[2] - 4
 
-        numfeats = apply(data_rpd_all[[i]][, -c(1:4)], 1, function(x) {
-            return(countpeaks(x, missingvalue))
-        })
-
-        numfeats = unlist(numfeats)
         if (is.na(minexp.pct) == FALSE) {
+            # Number of samples in which each feature is detected
+            if (is.na(missingvalue) == TRUE) {
+                numfeats = rowSums(!is.na(data_rpd_all[[i]][, -c(1:4)]))
+            } else {
+                numfeats = rowSums(data_rpd_all[[i]][, -c(1:4)] > 0, na.rm = TRUE)
+            }
             minexp = round(minexp.pct * l1)
 
             if (length(which(numfeats >= minexp)) > 0) {
@@ -287,7 +286,7 @@ xMSwrapper.apLCMS = function(
     # change location to the output folder
     setwd(apLCMS.outloc)
 
-    if (length(alignmentresults) == 0 || is.na(alignmentresults) == TRUE){
+    if (length(alignmentresults) == 0 || is.na(alignmentresults)[1] == TRUE){
         stop(paste("No files exist in", apLCMS.outloc, "Please check the input value for apLCMS.outloc", sep = ""))
     }
 
@@ -351,7 +350,7 @@ xMSwrapper.apLCMS = function(
                 feat.eval.outfile = paste(subdir1, "/", file_name, fileroot, "featureassessment.txt", sep = "")
 
                 # write results
-                write.table(feat.eval.result.mat, feat.eval.outfile, sep = "\t", row.names = FALSE)
+                write_feature_table(feat.eval.result.mat, feat.eval.outfile, numnodes = numnodes)
 
                 curdata = curdata[which(as.numeric(feat.eval.result$median) <= feat.filt.thresh), ]
 
@@ -462,7 +461,7 @@ xMSwrapper.apLCMS = function(
             feat.eval.result.mat = feateval_list[[i]]
             if (length(parent_bad_list) > 0) {
                 curdata = curdata[, -c(parent_bad_list + 4)]
-                maxint = apply(curdata[, -c(1:4)], 1, max)
+                maxint = row_max_na(curdata[, -c(1:4)])
                 badfeats = which(maxint == 0)
                 if (length(badfeats) > 0) {
                     curdata = curdata[-c(badfeats), ]
@@ -476,7 +475,7 @@ xMSwrapper.apLCMS = function(
             feat.eval.outfile = paste(subdir2, "/", file_name, "cor", samp.filt.thresh, fileroot, feat.filt.thresh, "filtereddata.txt", sep = "")
 
             # write results
-            write.table(data_rpd_all[[i]], feat.eval.outfile, sep = "\t", row.names = FALSE)
+            write_feature_table(data_rpd_all[[i]], feat.eval.outfile, numnodes = numnodes)
         }
 
         # Stage 3a: Merge features detected at different parameter settings
@@ -579,9 +578,7 @@ xMSwrapper.apLCMS = function(
                         data_m_int = data_m[, -c(1:5, (numcols - 8):numcols)]
                         numsamps = dim(data_m_int)[2] / num_replicates
 
-                        maxint = apply(data_m_int, 1, function(x) {
-                            max(x, na.rm = TRUE)
-                        })
+                        maxint = row_max_na(data_m_int)
 
                         union_list[[num_pairs]] = data_m[, c(1:5)]
                         union_list[[num_pairs]] = cbind(union_list[[num_pairs]], data_m$numgoodsamples)
@@ -600,7 +597,7 @@ xMSwrapper.apLCMS = function(
                         finalname = paste("apLCMSfeaturetable_at_", p1_p2, "cor", samp.filt.thresh, fileroot, feat.filt.thresh, ".txt", sep = "")
 
                         # Output merge results
-                        write.table(union_list[[num_pairs]], file = paste(subdir3, "/", finalname, sep = ""), sep = "\t", row.names = FALSE)
+                        write_feature_table(union_list[[num_pairs]], file = paste(subdir3, "/", finalname, sep = ""), numnodes = numnodes)
 
 
                         curres = {}
@@ -673,9 +670,7 @@ xMSwrapper.apLCMS = function(
             data_m_int = data_m[, -c(1:5, (numcols - 8):numcols)]
             numsamps = dim(data_m_int)[2] / num_replicates
 
-            maxint = apply(data_m_int, 1, function(x) {
-                max(x, na.rm = TRUE)
-            })
+            maxint = row_max_na(data_m_int)
 
 
             union_list[[num_pairs]] = data_m[, c(1:5)]
@@ -695,7 +690,7 @@ xMSwrapper.apLCMS = function(
             finalname = paste("apLCMSfeaturetable_at_", p1_p2, "cor", samp.filt.thresh, fileroot, feat.filt.thresh, ".txt", sep = "")
 
             # Output merge results
-            write.table(union_list[[num_pairs]], file = paste(subdir3, "/", finalname, sep = ""), sep = "\t", row.names = FALSE)
+            write_feature_table(union_list[[num_pairs]], file = paste(subdir3, "/", finalname, sep = ""), numnodes = numnodes)
 
             curres = {}
             curres = cbind(curres, p1_p2)
@@ -737,7 +732,7 @@ xMSwrapper.apLCMS = function(
         # This stage processes the best parameter combination to create untargeted and targeted feature tables
         
         d1 = union_list[[best_i]]
-        d1 = unique(d1)
+        d1 = unique_rows(as.data.frame(d1))
 
         # Sample subset selection for EIC visualization (max 30 samples)
         num_samples = dim(d1)[2] - 10
@@ -761,7 +756,7 @@ xMSwrapper.apLCMS = function(
         cnames[10] = "Max.Intensity"
         colnames(d1) = cnames
         d1 = as.data.frame(d1)
-        d1 = unique(d1)
+        d1 = unique_rows(as.data.frame(d1))
 
         # Start PDF output for quality evaluation plots
         pdf(file = paste(subdir4a, "/QE_plots_All_samples_RAW.pdf", sep = ""))
@@ -876,7 +871,6 @@ xMSwrapper.apLCMS = function(
         print(paste("********Stage 4a: Performing QC checks using ", best_pair, " results******", sep = ""))
 
         cat("\n")
-        Sys.sleep(1)
 
         print("Dim data after void time filtering")
         print(dim(d1))
@@ -1036,7 +1030,7 @@ xMSwrapper.apLCMS = function(
 
         # Save calibrated untargeted feature table
         finalname = paste("RAW_mzcalibrated_untargeted_featuretable.txt", sep = "")
-        write.table(d1, file = paste(subdir3b, "/", finalname, sep = ""), sep = "\t", row.names = FALSE)
+        write_feature_table(d1, file = paste(subdir3b, "/", finalname, sep = ""), numnodes = numnodes)
 
         # Evaluate targeted features after m/z calibration
         targeted_feat_calibratedmz = eval.target.calibratedmz(dataA = d1[, -c(3:10)], refMZ = stddata, feature.eval.result = feat.eval.result, mzthresh = refMZ.mz.diff, timethresh = refMZ.time.diff, outloc = subdir4a, folderheader = "RAW", xMSanalyzer.outloc = subdir4a)
@@ -1051,9 +1045,7 @@ xMSwrapper.apLCMS = function(
             d1 = cbind(d1[, c(1:10)], data_m)
         }
 
-        counna = apply(data_m, 1, function(x) {
-            length(which(is.na(x) == TRUE))
-        })
+        counna = rowSums(is.na(data_m))
 
         maxzeros = 1 * dim(data_m)[2]
 
@@ -1061,9 +1053,7 @@ xMSwrapper.apLCMS = function(
             data_m = data_m[which(counna < maxzeros), ]
         }
 
-        maxint = apply(data_m, 1, function(x) {
-            max(x, na.rm = TRUE)
-        })
+        maxint = row_max_na(data_m)
 
         maxint_ord = order(maxint, decreasing = TRUE)
         X = t(data_m)
@@ -1187,7 +1177,7 @@ xMSwrapper.apLCMS = function(
                             summary.method = summary.method, missing.val = missingvalue, rep.num.max.missing.thresh = rep.num.max.missing.thresh, summary.na.replacement = summary.na.replacement, num_nodes = numnodes
                         )
 
-                        check_bad_feats_allzeros = apply(data_matrix[, -c(1:2)], 1, sum)
+                        check_bad_feats_allzeros = rowSums(data_matrix[, -c(1:2)])
                         bad_feats_allzeros_index = which(check_bad_feats_allzeros == 0)
 
                         if (length(bad_feats_allzeros_index) > 0) {
@@ -1418,9 +1408,7 @@ xMSwrapper.apLCMS = function(
                         data_m_na = replace(as.matrix(data_m), which(data_m == missingvalue), NA)
                         d1 = cbind(d1[, c(1:10)], data_m_na)
 
-                        sum_check = apply(data_m_na, 1, function(x) {
-                            length(which(is.na(x) == FALSE))
-                        })
+                        sum_check = rowSums(!is.na(data_m_na))
 
                         if (length(which(sum_check < minexp)) > 0) {
                             data_m_na = data_m_na[-which(sum_check < minexp), ]
@@ -1436,9 +1424,7 @@ xMSwrapper.apLCMS = function(
                     }
                 } else {
                     data_m_na = data_m
-                    sum_check = apply(data_m_na, 1, function(x) {
-                        length(which(is.na(x) == FALSE))
-                    })
+                    sum_check = rowSums(!is.na(data_m_na))
 
                     if (length(which(sum_check < minexp)) > 0) {
                         data_m_na = data_m_na[-which(sum_check < minexp), ]
@@ -1466,9 +1452,7 @@ xMSwrapper.apLCMS = function(
                 }
 
                 # Calculate maximum intensity per feature
-                maxint = apply(adjdata, 1, function(x) {
-                    max(x, na.rm = TRUE)
-                })
+                maxint = row_max_na(adjdata)
 
                 # Clean up adjusted data: replace NA with missingvalue and set negative values to 0
                 adjdata2 = replace(as.matrix(adjdata), which(is.na(adjdata) == TRUE), missingvalue)
@@ -1515,11 +1499,9 @@ xMSwrapper.apLCMS = function(
 
                 feat.eval.result = apply(feat.eval.result, 2, as.numeric)
                 feat.eval.result = as.data.frame(feat.eval.result)
-                numpeaks = apply(adjdata2[, -c(1:4)], 1, countpeaks)
+                numpeaks = as.integer(rowSums(adjdata2[, -c(1:4)] > 0, na.rm = TRUE))
 
-                maxint = apply(adjdata2[, -c(1:4)], 1, function(x) {
-                    max(x, na.rm = TRUE)
-                })
+                maxint = row_max_na(adjdata2[, -c(1:4)])
 
 
                 feat.eval.result = evaluate.Features(adjdata2,
@@ -1534,7 +1516,7 @@ xMSwrapper.apLCMS = function(
 
                 colnames(adjdata2) = colnames(d1)
                 setwd(subdir4b)
-                write.table(adjdata2, file = expression_xls, sep = "\t", row.names = FALSE)
+                write_feature_table(adjdata2, file = expression_xls, numnodes = numnodes)
 
                 tic.eval(adjdata2[, -c(1:10)], outloc = subdir4b)
 
@@ -1699,7 +1681,7 @@ xMSwrapper.apLCMS = function(
                         summary.method = summary.method, missing.val = missingvalue, rep.num.max.missing.thresh = rep.num.max.missing.thresh, summary.na.replacement = summary.na.replacement, fileheader = "ComBat", num_nodes = numnodes
                     )
 
-                    check_bad_feats_allzeros = apply(data_matrix[, -c(1:2)], 1, sum)
+                    check_bad_feats_allzeros = rowSums(data_matrix[, -c(1:2)])
                     bad_feats_allzeros_index = which(check_bad_feats_allzeros == 0)
 
                     if (length(bad_feats_allzeros_index) > 0) {

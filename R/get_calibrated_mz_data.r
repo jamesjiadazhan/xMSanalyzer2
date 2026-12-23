@@ -58,19 +58,12 @@ get_calibrated_mz_data = function(dataA, delta_ppm_error = NA, refMZ = NA, mzthr
     }
 
     # Calculate corrected m/z values for all features
-    adjusted_mz_vec = lapply(1:length(original_mz), function(j) {
-        # Ensure m/z is numeric
-        original_mz[j] = as.numeric(as.character(original_mz[j]));
+    # Ensure m/z is numeric
+    original_mz = as.numeric(as.character(original_mz))
 
-        # Calculate correction factor: ppm error converted to absolute mass error
-        correction_factor = (delta_ppm_error * original_mz[j]) / (10^6)
-
-        # Apply correction to adjust m/z
-        adjusted_mz = original_mz[j] + correction_factor
-
-        return(adjusted_mz);
-    })
-    adjusted_mz_vec = unlist(adjusted_mz_vec)
+    # Calculate correction factor (ppm error converted to absolute mass error) and apply it
+    correction_factor = (delta_ppm_error * original_mz) / (10^6)
+    adjusted_mz_vec = original_mz + correction_factor
 
     # Replace original m/z values with calibrated values
     dataA$mz = adjusted_mz_vec

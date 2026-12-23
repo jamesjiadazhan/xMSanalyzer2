@@ -146,11 +146,8 @@ getVenn = function(dataA, name_a, dataB, name_b, mz.thresh = 10, time.thresh = 3
 
     Counts = matrix(0, nrow = length(universe), ncol = 2)
     colnames(Counts) = c(name_a, name_b)
-    for (i in 1:length(universe))
-    {
-        Counts[i, 1] = universe[i] %in% set1
-        Counts[i, 2] = universe[i] %in% set2
-    }
+    Counts[, 1] = universe %in% set1
+    Counts[, 2] = universe %in% set2
     
     # Step 5: Generate and save Venn diagram
     fname = paste(xMSanalyzer.outloc, "/Venn", name_a, "_", name_b, "_", mz.thresh, "ppm", time.thresh, "s.pdf", sep = "")

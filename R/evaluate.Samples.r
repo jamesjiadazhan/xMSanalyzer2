@@ -67,6 +67,7 @@ evaluate.Samples = function(curdata, numreplicates, alignment.tool, cormethod = 
         curdata_int = curdata
     }
     numsamp = dim(curdata_int)[2]
+    curdata_int = as.matrix(curdata_int)
 
     # Convert all data to numeric
     curdata = apply(curdata, 2, as.numeric)
@@ -102,14 +103,14 @@ evaluate.Samples = function(curdata, numreplicates, alignment.tool, cormethod = 
         num_bad_reps = length(which(bad_reppair < 0.7))
 
         # Replace bad replicate with mean of good replicates if applicable
+        replaced = FALSE
         if (numreplicates > 2) {
             if (num_bad_reps == 1) {
                 bad_rep = which(bad_reppair == min(bad_reppair))
 
                 # Replace bad replicate with mean of remaining good replicates
-                subdata[, c(bad_rep)] = apply(subdata[, -c(bad_rep)], 1, function(x) {
-                    mean(x, na.rm = TRUE)
-                })
+                subdata[, c(bad_rep)] = row_means_na(subdata[, -c(bad_rep), drop = FALSE])
+                replaced = TRUE
             }
         }
 
@@ -117,9 +118,10 @@ evaluate.Samples = function(curdata, numreplicates, alignment.tool, cormethod = 
         if (replace.bad.replicates == TRUE) {
             curdata_int[, samp:samp_rep_last] = subdata
             # Recalculate correlation after replacement
-            rmat = cor(subdata, method = cormethod, use = "pairwise.complete.obs")
-
-            rmat_upper = rmat[upper.tri(rmat)]
+            if (replaced == TRUE) {
+                rmat = cor(subdata, method = cormethod, use = "pairwise.complete.obs")
+                rmat_upper = rmat[upper.tri(rmat)]
+            }
         }
         
         # Store correlation results based on number of replicates

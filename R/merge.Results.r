@@ -22,7 +22,7 @@
 #' @param mergecorthresh Correlation threshold to be used during the merge stage to determine whether two
 #'   features with same m/z and retention time have identical intensity profiles (default: 0.7)
 #' @param alignment.tool Name of the feature alignment tool: "apLCMS" or "XCMS" (default: "apLCMS")
-#' @param numnodes Number of computing nodes to use (default: 1)
+#' @param numnodes Number of parallel workers to use (default: 1)
 #' @param mult.test.cor Should Bonferroni multiple testing correction method be applied for comparing
 #'   intensities of overlapping m/z? (default: FALSE)
 #' @param missingvalue How are missing values represented, e.g., 0 or NA (default: 0)
@@ -47,605 +47,330 @@ merge.Results = function(
     # Combine datasets based on alignment tool type
     if (alignment.tool == "apLCMS") {
         sample.col.start = 5
-        
+
         # Merge feature data with their evaluations
         dataA = cbind(dataA, feat.eval.A[, c(sample.col.start:(dim(feat.eval.A)[2]))])
         dataB = cbind(dataB, feat.eval.B[, c(sample.col.start:(dim(feat.eval.B)[2]))])
-        curdata = rbind(dataA, dataB)
-        curdata = unique(curdata)
-        curdata = curdata[order(curdata$mz), ]
-        curdata = as.data.frame(curdata)
+        if (identical(dataA, dataB)) {
+            curdata = unique_rows(dataA)
+        } else {
+            curdata = unique_rows(rbind(dataA, dataB))
+        }
+        curdata = as.data.frame(curdata[order(curdata$mz), ])
 
         # Count peaks per feature
-        npeaks = apply(curdata[, sample.col.start:(dim(curdata)[2] - 8)], 1, countpeaks)
-        curdatatemp = cbind(curdata[, c(1:4)], npeaks)
-        curdata = cbind(curdatatemp, curdata[, sample.col.start:dim(curdata)[2]])
+        npeaks = unname(rowSums(curdata[, sample.col.start:(dim(curdata)[2] - 8)] > 0, na.rm = TRUE))
+        curdata = cbind(curdata[, c(1:4)], npeaks, curdata[, sample.col.start:dim(curdata)[2]])
         sample.col.start = 6
-        
-        curdata = as.data.frame(curdata)
     } else if (alignment.tool == "XCMS") {
         sample.col.start = 9
-        
+
         # Standardize column names for XCMS format
         cnames = colnames(dataA)
         cnames[1] = "mz"
         cnames[4] = "time"
         colnames(dataA) = cnames
         colnames(dataB) = cnames
-        
+
         # Merge feature data with their evaluations
         dataA = cbind(dataA, feat.eval.A[, c(sample.col.start:(dim(feat.eval.A)[2]))])
         dataB = cbind(dataB, feat.eval.B[, c(sample.col.start:(dim(feat.eval.B)[2]))])
         curdata = rbind(dataA, dataB)
-        
-        curdata = curdata[order(curdata$mz), ]
-        curdata = as.data.frame(curdata)
-        
+
+        curdata = as.data.frame(curdata[order(curdata$mz), ])
         curdata[, dim(curdata)[2]] = 1
+        curdata = unique_rows(curdata)
     } else {
         stop(paste("Invalid value for alignment.tool. Please use either \"apLCMS\" or \"XCMS\"", sep = ""))
     }
 
-    # Initialize variables for grouping features
-    sub_data_a = new("list")
-    sub_data_b = new("list")
-    lindex = 1
-    
-    min_mz = min(curdata[, 1])
-    max_mz = max(curdata[, 1])
-    mz_group = 10
-    mzdefect = 1 * ((curdata$mz - floor(curdata$mz)))
-    
-    curdata = as.data.frame(curdata)
-    curdata = unique(curdata)
-    max_rt_thresh = max(curdata$time, na.rm = TRUE)
-    
-    diff_mz_num = 1
-    
-    # STEP 1: Group features by m/z with initial tolerance (500 ppm)
-    mz_groups = lapply(1:dim(curdata)[1], function(j) {
-        commat = {}
-        diffmz = new("list")
-        ppmb = (500) * (curdata$mz[j] / 1000000)
-        getbind_same = which(abs(curdata$mz - curdata$mz[j]) <= ppmb)
-        diffmz[[diff_mz_num]] = getbind_same
-        diff_mz_num = diff_mz_num + 1
-        return(diffmz)
-    })
+    # From here on the features are rows of one numeric matrix
+    curdata = as.matrix(curdata)
+    end_ind = dim(curdata)[2] - 9
 
-    options(warn = -1)
+    # First merge step. Features are processed in blocks separated by gaps of more than
+    # 500 ppm; a block with a single feature is passed on as it is.
+    mz_blocks = chain_mz_groups(curdata[, "mz"], 500)
+    final.res = merge_redundant_features(curdata, mz_blocks,
+        max.mz.diff = max.mz.diff, max.rt.diff = max.rt.diff,
+        merge.eval.pvalue = merge.eval.pvalue, mult.test.cor = mult.test.cor,
+        mergecorthresh = mergecorthresh, sample.cols = sample.col.start:end_ind,
+        missingvalue = missingvalue, numnodes = numnodes
+    )
+    final.res = final.res[order(final.res[, "mz"]), , drop = FALSE]
 
-    # Merge overlapping m/z groups
-    del_list = {}
-    for (m in 1:length(mz_groups)) {
-        if ((m %in% del_list) == FALSE) {
-            for (n in (m + 1):length(mz_groups)) {
-                if (n > length(mz_groups)) {
-                    break;
-                }
-                com1 = intersect(mz_groups[[m]][[1]], mz_groups[[n]][[1]])
-                if (length(com1) > 0) {
-                    mz_groups[[m]][[1]] = c(mz_groups[[m]][[1]], mz_groups[[n]][[1]])
-                    del_list = c(del_list, n)
-                }
-            }
-            mz_groups[[m]][[1]] = unique(mz_groups[[m]][[1]])
-        }
-    }
-    if (length(del_list) > 0) {
-        mz_groups = mz_groups[-del_list]
-    }
-
-    mz_groups = unique(mz_groups)
-
-    # Extract data for each m/z group
-    sub_data_a = lapply(1:length(mz_groups), function(j) {
-        commat = {}
-        getbind_same = mz_groups[[j]][[1]]
-        diffmz = curdata[getbind_same, ]
-        return(diffmz)
-    })
-    rm(mz_groups)
-    lindex = length(sub_data_a)
-    sub_data_a = unique(sub_data_a)
-
-    # Process features: use parallel processing if multiple groups exist
-    if (lindex > 2) {
-        cl = makeSOCKcluster(numnodes)
-
-        # Nested function to perform detailed merging within each m/z group
-        merge.Results.child.ttest = function(dataA, max.mz.diff = 15, max.rt.diff = 300, 
-                                              merge.eval.pvalue = 0.05, alignment.tool = "apLCMS", 
-                                              mult.test.cor = FALSE, mergecorthresh = 0.7, 
-                                              col.rm.index = NA, missingvalue = 0) {
-            diff_mz_num = 1
-            unique_mz = {}
-            ppm_v = {}
-            rt_v = {}
-            cnames = colnames(dataA)
-            dataA = as.data.frame(dataA)
-            
-            # Return if not enough data
-            if (nrow(dataA) < 2) {
-                return(dataA)
-            }
-
-            # Remove specified columns if requested
-            if (is.na(col.rm.index) == FALSE) {
-                dataA = as.data.frame(dataA[, -c(col.rm.index)])
-            } else {
-                dataA = as.data.frame(dataA)
-            }
-
-            # Set column indices based on alignment tool
-            if (alignment.tool == "apLCMS") {
-                sample.col.start = 6
-                timeindex = 2
-            } else if (alignment.tool == "XCMS") {
-                sample.col.start = 9
-                cnames[1] = "mz"
-                cnames[4] = "time"
-                colnames(dataA) = cnames
-                timeindex = 4
-                dataA[, dim(dataA)[2]] = 1
-            } else {
-                stop(paste("Invalid value for alignment.tool. Please use either \"apLCMS\" or \"XCMS\"", sep = ""))
-            }
-
-            # Replace missing values with NA
-            if (is.na(missingvalue) == FALSE) {
-                dataA = replace(as.matrix(dataA), which(dataA == missingvalue), NA)
-            }
-            dataA = as.data.frame(dataA)
-
-            # Function to compare intensity profiles using t-tests and correlation
-            compare_intensities_ttest = function(other_feats, y, merge.eval.pvalue, mergecorthresh = 0.6) {
-                ttest_sum = apply(other_feats, 1, function(x) {
-                    diff_rt = abs(x[1] - y[1])
-                    
-                    # Extract intensity values (remove RT column)
-                    x = x[-c(1)]
-                    y = y[-c(1)]
-                    x = as.matrix(x)
-                    y = as.matrix(y)
-
-                    # If RT difference is very small, consider them the same
-                    if (diff_rt < 2) {
-                        return(1)
-                    }
-                    
-                    # Handle missing values
-                    yind = which(is.na(y) == TRUE)
-                    xind = which(is.na(x) == TRUE)
-                    naind = c(yind, xind)
-
-                    # Ensure matrices have compatible dimensions
-                    if (dim(x)[1] > dim(y)[1]) {
-                        x = t(as.numeric(x))
-                    }
-                    if (dim(y)[1] > dim(x)[1]) {
-                        y = t(as.numeric(y))
-                    }
-
-                    # Remove NAs
-                    if (length(naind) > 0) {
-                        x = x[-naind]
-                        y = y[-naind]
-                    }
-
-                    # Perform statistical tests if enough data points
-                    if (length(x) > 1 & length(y) > 1) {
-                        num_com = length(which(abs(x - y) < 0.5))
-
-                        if (num_com < 1) {
-                            # Calculate log2 fold change
-                            mean_x = mean((x + 1), na.rm = TRUE)
-                            mean_y = mean((y + 1), na.rm = TRUE)
-                            log2fc = abs(log2(mean_x / mean_y))
-
-                            if (log2fc > 0.1) {
-                                # Perform paired t-test
-                                ttest_res = try(t.test(x, y, paired = TRUE, na.omit = TRUE), silent = TRUE)
-
-                                if (is(ttest_res, "try-error")) {
-                                    ttest_pval = 0
-                                    ttest_pval2 = 0
-                                } else {
-                                    ttest_pval = ttest_res$p.value
-                                    if (is.na(ttest_pval) == TRUE) {
-                                        ttest_pval = 1
-                                    }
-
-                                    # Perform unpaired t-test as backup
-                                    ttest_res2 = try(t.test(x, y, paired = FALSE, na.omit = TRUE), silent = TRUE)
-                                    ttest_pval2 = ttest_res2$p.value
-                                    if (is.na(ttest_pval2) == TRUE) {
-                                        ttest_pval2 = 1
-                                    }
-                                }
-
-                                # Use maximum p-value from both tests
-                                ttest_pval = max(ttest_pval, ttest_pval2, na.rm = TRUE)
-
-                                # Perform correlation tests if enough samples
-                                if (length(x) > 2 & length(y) > 2) {
-                                    # Try Spearman correlation first
-                                    cortest_res = try(cor.test(as.numeric(x), as.numeric(y), 
-                                                               method = "spearman", 
-                                                               use = "pairwise.complete.obs"), silent = TRUE)
-                                    if (is(cortest_res, "try-error")) {
-                                        cortest_pval = 1
-                                        cortest_est = 0
-                                    } else {
-                                        cortest_pval = cortest_res$p.value
-                                        cortest_est = cortest_res$estimate
-
-                                        # If Spearman correlation meets threshold, accept as same feature
-                                        if (cortest_est >= mergecorthresh) {
-                                            ttest_pval = 1
-                                            cortest_est = 1
-                                            cortest_pval = 0
-                                        }
-
-                                        # If Spearman correlation is low, try Pearson correlation
-                                        if (cortest_est < mergecorthresh) {
-                                            cortest_pval = 1
-                                            cortest_res = try(cor.test(as.numeric(x), as.numeric(y), 
-                                                                       method = "pearson", 
-                                                                       use = "pairwise.complete.obs"), silent = TRUE)
-                                            if (is(cortest_res, "try-error")) {
-                                                cortest_pval = 1
-                                                cortest_est = 0
-                                            } else {
-                                                cortest_pval = cortest_res$p.value
-                                                cortest_est = cortest_res$estimate
-
-                                                # If Pearson correlation meets threshold, accept as same feature
-                                                if (cortest_est >= mergecorthresh) {
-                                                    ttest_pval = 1
-                                                    cortest_est = 1
-                                                    cortest_pval = 0
-                                                }
-
-                                                if (cortest_est < mergecorthresh) {
-                                                    cortest_pval = 1
-                                                    cortest_est = 0
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    # Final decision based on RT difference and correlation
-                                    if (diff_rt > 30) {
-                                        # For large RT differences, require both high correlation AND non-significant t-test
-                                        if (cortest_est >= mergecorthresh & ttest_pval >= merge.eval.pvalue) {
-                                            ttest_pval = 1
-                                        } else {
-                                            ttest_pval = 0
-                                        }
-                                    } else {
-                                        # For small RT differences, accept if either criterion is met
-                                        if (cortest_est >= mergecorthresh | ttest_pval >= merge.eval.pvalue) {
-                                            ttest_pval = 1
-                                        }
-                                        if (diff_rt < 2) {
-                                            ttest_pval = 1
-                                        }
-                                    }
-                                } else {
-                                    ttest_pval = ttest_pval
-                                }
-                            } else {
-                                ttest_pval = 1
-                            }
-                        } else {
-                            ttest_pval = 1
-                        }
-                    } else {
-                        ttest_pval = 1
-                    }
-
-                    return(ttest_pval)
-                })
-                return(ttest_sum)
-            }
-
-            # STEP 1: Group features by m/z with user-defined tolerance
-            mz_groups = lapply(1:dim(dataA)[1], function(j) {
-                commat = {}
-                diffmz = new("list")
-                ppmb = (max.mz.diff) * (dataA$mz[j] / 1000000)
-                getbind_same = which(abs(dataA$mz - dataA$mz[j]) <= ppmb)
-                diffmz[[diff_mz_num]] = getbind_same
-                diff_mz_num = diff_mz_num + 1
-                return(diffmz)
-            })
-
-            # Merge overlapping m/z groups
-            del_list = {}
-            for (m in 1:length(mz_groups)) {
-                if ((m %in% del_list) == FALSE) {
-                    for (n in (m + 1):length(mz_groups)) {
-                        if (n > length(mz_groups)) {
-                            break;
-                        }
-                        com1 = intersect(mz_groups[[m]][[1]], mz_groups[[n]][[1]])
-                        if (length(com1) > 0) {
-                            mz_groups[[m]][[1]] = c(mz_groups[[m]][[1]], mz_groups[[n]][[1]])
-                            del_list = c(del_list, n)
-                        }
-                    }
-                    mz_groups[[m]][[1]] = unique(mz_groups[[m]][[1]])
-                }
-            }
-            if (length(del_list) > 0) {
-                mz_groups = mz_groups[-del_list]
-            }
-
-            mz_groups = unique(mz_groups)
-            diff_mz_num = 1
-
-            # Extract actual data for each m/z group
-            mz_groups = lapply(1:length(mz_groups), function(j) {
-                commat = {}
-                diffmz = new("list")
-                getbind_same = mz_groups[[j]][[1]]
-                diffmz[[diff_mz_num]] = dataA[getbind_same, ]
-                diff_mz_num = diff_mz_num + 1
-                return(diffmz)
-            })
-
-            fname = paste("mz_groups", max.mz.diff, ".Rda", sep = "")
-
-            # Calculate number of comparisons for multiple testing correction
-            if (mult.test.cor == TRUE) {
-                mz_group_size = lapply(1:length(mz_groups), function(j) {
-                    num_rows = dim(mz_groups[[j]][[1]])
-                    n = num_rows[[1]][[1]]
-                    num_comp = (n * (n - 1)) / 2
-                })
-                num_comparisons = sum(unlist(mz_group_size))
-            } else {
-                num_comparisons = 1
-            }
-
-            # STEP 2: Sub-group features from Step 1 by retention time
-            # Find features with RT values within the defined range compared to the query feature
-            diffmat = {} 
-            diffmatres = lapply(1:length(mz_groups), function(j) {
-                temp_diff = {}
-                tempdata = mz_groups[[j]][[1]]
-
-                if (dim(tempdata)[1] > 1) {
-                    # Sort by Qscore (highest quality first)
-                    tempdata = tempdata[order(tempdata$Qscore, decreasing = TRUE), ]
-                    tempdata = unique(tempdata)
-                    rem_ind = {}
-                    rem_ind = which(rem_ind == TRUE)
-                    if (length(rem_ind) > 0) {
-                        tempdata = tempdata[-rem_ind, ]
-                    }
-                    allrownames = rownames(tempdata)
-
-                    dup_list = {}
-                    temp_diff = {}
-                    dup_ind = {}
-                    curdupnames = {}
-                    diffmat = {}
-                    
-                    # Process each feature in the group
-                    for (d in 1:dim(tempdata)[1]){
-                        if (d %in% dup_ind == FALSE & d %in% curdupnames == FALSE) {
-                            rowname = rownames(tempdata[d, ])
-                            cur_feat = tempdata[d, ]
-                            other_feats = tempdata
-
-                            # Find features with similar retention time
-                            getbind_rtsame = which(abs(other_feats$time - cur_feat$time) <= max.rt.diff)
-                            commat = {}
-                            same_feat_ind = {}
-
-                            if (length(getbind_rtsame) > 1) {
-                                other_feats = other_feats[getbind_rtsame, ]
-
-                                # Extract RT and intensities for comparison
-                                y = cur_feat[c(timeindex, sample.col.start:(dim(tempdata)[2] - 9))]
-                                diff_rt = abs(other_feats[, timeindex] - y[timeindex])
-
-                                # Compare intensity profiles
-                                ttest_sum = compare_intensities_ttest(
-                                    other_feats[, c(timeindex, sample.col.start:(dim(tempdata)[2] - 9))], 
-                                    y, merge.eval.pvalue, mergecorthresh)
-
-                                # Identify features with similar intensity profiles
-                                same_feat_ind = which(ttest_sum > (merge.eval.pvalue / num_comparisons))
-                                same_feat_ind = c(same_feat_ind, which(is.na(ttest_sum)))
-                                dup_list = c(dup_list, names(same_feat_ind))
-                                curnames = names(same_feat_ind)
-                                curdupnames = which(allrownames %in% curnames)
-                                curnames = curnames[-which(curnames == rowname)]
-
-                                if (length(which(curdupnames %in% dup_ind == TRUE)) < 1) {
-                                    dup_ind = c(dup_ind, curdupnames)
-
-                                    if (length(same_feat_ind) > 1) {
-                                        same_ind = as.numeric(same_feat_ind)
-                                        other_feats = as.data.frame(other_feats)
-
-                                        commat = other_feats[c(same_ind), ]
-                                        
-                                        # Calculate weighted Qscore based on maximum intensity
-                                        maxint = apply(commat, 1, function(x) {
-                                            max(x, na.rm = TRUE)
-                                        })
-                                        maxint = log((maxint + 1), 10)
-                                        maxint = maxint + 0.001
-                                        maxint = maxint / max(maxint, na.rm = TRUE)
-
-                                        # Weight Qscore by intensity
-                                        commat_qscore = as.numeric(commat$Qscore) * maxint
-                                        best_level_index = which(as.numeric(commat_qscore) == max(as.numeric(commat_qscore), na.rm = TRUE))
-                                        if (length(best_level_index) > 0) {
-                                            best_level_index = best_level_index[1]
-                                        }
-                                        best_level_data = commat[best_level_index, ]
-                                    } else {
-                                        best_level_index = d
-                                        best_level_data = cur_feat
-                                    }
-
-                                    diffmat = rbind(diffmat, best_level_data)
-                                    temp_diff = rbind(temp_diff, best_level_data)
-                                    dup_ind = c(dup_ind, best_level_index)
-                                } else {
-                                    if (d %in% dup_ind == FALSE) {
-                                        diffmat = rbind(diffmat, cur_feat)
-                                        temp_diff = rbind(temp_diff, tempdata[d, ])
-                                        dup_ind = c(dup_ind, d)
-                                    }
-                                }
-                            } else {
-                                if (d %in% dup_ind == FALSE) {
-                                    diffmat = rbind(diffmat, cur_feat)
-                                    temp_diff = rbind(temp_diff, tempdata[d, ])
-                                    dup_ind = c(dup_ind, d)
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    # Single feature in group - no merging needed
-                    cur_feat = as.matrix(mz_groups[[j]][[1]])
-                    diffmat = rbind(diffmat, cur_feat)
-                    temp_diff = rbind(temp_diff, tempdata)
-                }
-
-                diffmat = unique(diffmat)
-                best_level_data = {}
-                return(diffmat)
-            })
-
-            # Combine results from all groups
-            diffmat = do.call(rbind, diffmatres)
-            diffmat = unique(diffmat)
-            return(diffmat)
-        }
-
-        # Export nested functions to cluster
-        clusterEvalQ(cl, "merge.Results.child.ttest")
-        clusterEvalQ(cl, "compare_intensities_ttest")
-
-        # Process each m/z group in parallel
-        merge.res = parLapply(cl, sub_data_a, merge.Results.child.ttest,
-            max.mz.diff = max.mz.diff, max.rt.diff = max.rt.diff, 
-            merge.eval.pvalue = merge.eval.pvalue,
-            alignment.tool = alignment.tool, mult.test.cor = mult.test.cor, 
-            mergecorthresh = mergecorthresh, col.rm.index = NA, missingvalue = missingvalue
+    # Secondary merge step: features correlated with another feature of similar m/z and
+    # retention time go through the merge once more, now as a single block
+    correlated = has_correlated_neighbor(final.res, sample.col.start:end_ind, max.mz.diff)
+    if (any(correlated)) {
+        final.res2 = merge_redundant_features(final.res[correlated, , drop = FALSE], rep(1, sum(correlated)),
+            max.mz.diff = max.mz.diff, max.rt.diff = max.rt.diff,
+            merge.eval.pvalue = merge.eval.pvalue, mult.test.cor = mult.test.cor,
+            mergecorthresh = mergecorthresh, sample.cols = sample.col.start:end_ind,
+            missingvalue = missingvalue, numnodes = numnodes
         )
-
-        stopCluster(cl)
-
-        # Filter out empty results
-        end_ind = dim(curdata)[2] - 9
-        l1 = lapply(1:length(merge.res), function(x) {
-            nrow(merge.res[[x]])
-        })
-        l2 = unlist(l1)
-
-        if (length(which(l2 < 1)) > 0) {
-            merge.res = merge.res[-which(l2 < 1)]
-        }
-
-        # Filter out results with NA values
-        l1 = lapply(1:length(merge.res), function(x) {
-            is.na(merge.res[[x]][1])[1]
-        })
-        l2 = unlist(l1)
-
-        if (length(which(l2 == TRUE)) > 0) {
-            merge.res = merge.res[-which(l2 == TRUE)]
-        }
-
-        # Combine all results
-        final.res = {}
-        for (s in 1:length(merge.res)){
-            tempd = as.data.frame(merge.res[[s]])
-            final.res = rbind(final.res, tempd)
-        }
-
-        final.res = unique(final.res)
-    } else {
-        # Process without parallelization for small datasets
-        final.res = merge.Results.child.ttest(curdata,
-            max.mz.diff = max.mz.diff, max.rt.diff = max.rt.diff, 
-            merge.eval.pvalue = merge.eval.pvalue,
-            alignment.tool = alignment.tool, mult.test.cor = mult.test.cor, 
-            mergecorthresh = mergecorthresh, col.rm.index = NA, missingvalue = missingvalue
-        )
-    }
-
-    # Finalize results
-    final.res = as.data.frame(final.res)
-    final.res = unique(final.res)
-    final.res = final.res[order(final.res$mz), ]
-
-    # Secondary merge step: refine results using global correlation analysis
-    {
-        curdata = final.res
-        curdata = as.data.frame(curdata)
-
-        # Calculate global correlation matrix
-        system.time(global_cor = try(WGCNA::cor(t(curdata[, c(sample.col.start:end_ind)]), 
-                                                nThreads = numnodes, use = 'p'), silent = TRUE))
-
-        if (is(global_cor, "try-error")) {
-            non_cor_data = curdata
-        } else {
-            # Identify features with high correlation to others
-            count_cor = lapply(1:dim(curdata)[1], function(j) {
-                diff_mz = 10^6 * abs(curdata[j, 1] - curdata[, 1]) / curdata[j, 1]
-                diff_rt = abs(curdata[j, 2] - curdata[, 2])
-                length(which(diff_mz < max.mz.diff & diff_rt < 90 & global_cor[j, ] >= 0.7))
-            })
-
-            count_cor = unlist(count_cor)
-            if (length(which(count_cor <= 1)) > 0) {
-                non_cor_data = curdata[which(count_cor <= 1), ]
-                curdata = curdata[-which(count_cor <= 1), ]
-            }
-        }
-
-        # Further merge highly correlated features
-        if (dim(curdata)[1] > 0) {
-            final.res2 = merge.Results.child.ttest(curdata, max.mz.diff = max.mz.diff, 
-                                                    max.rt.diff = max.rt.diff, 
-                                                    merge.eval.pvalue = merge.eval.pvalue, 
-                                                    alignment.tool = alignment.tool, 
-                                                    mult.test.cor = mult.test.cor, 
-                                                    mergecorthresh = mergecorthresh, 
-                                                    col.rm.index = NA, missingvalue = missingvalue)
-            final.res2 = unique(final.res2)
-            final.res = rbind(final.res2, non_cor_data)
-            final.res = as.data.frame(final.res)
-            final.res = final.res[order(final.res$mz), ]
-            final.res = unique(final.res)
-        }
-
-        curdata = final.res
-        rm(curdata)
+        final.res = rbind(final.res2, final.res[!correlated, , drop = FALSE])
+        final.res = final.res[order(final.res[, "mz"]), , drop = FALSE]
     }
 
     # Replace NA values with the specified missing value representation
     if (is.na(missingvalue) == FALSE) {
-        final.res = replace(as.matrix(final.res), which(is.na(final.res) == TRUE), missingvalue)
+        final.res[is.na(final.res)] = missingvalue
     }
 
-    final.res = as.data.frame(final.res)
+    final.res = unique_rows(as.data.frame(final.res))
 
     print("dim of final res")
-    final.res = unique(final.res)
     print(dim(final.res))
 
-    options(warn = 0)
     return(final.res)
+}
+
+# Merge redundant features within groups of similar m/z.
+#
+# 'features' is a numeric matrix sorted by m/z (rows: features) and 'blocks' numbers its
+# independent blocks of features. Within a block, features are grouped by m/z tolerance.
+# Within a group, features are visited by decreasing Qscore; each is compared with the
+# features of similar retention time, and the best representative is kept. Returns the
+# selected rows.
+merge_redundant_features = function(
+    features, blocks, max.mz.diff, max.rt.diff, merge.eval.pvalue, mult.test.cor,
+    mergecorthresh, sample.cols, missingvalue, numnodes = 1) {
+
+    # Replace missing values with NA, except in blocks with a single feature
+    block_size = tabulate(blocks)[blocks]
+    if (is.na(missingvalue) == FALSE) {
+        features[which(features == missingvalue & block_size > 1)] = NA
+    }
+
+    # STEP 1: Group features by m/z with user-defined tolerance
+    groups = chain_mz_groups(features[, "mz"], max.mz.diff)
+    groups = cumsum(c(TRUE, diff(groups) != 0 | diff(blocks) != 0))
+    group_size = tabulate(groups)
+
+    # Significance threshold per block, corrected for the number of comparisons if requested
+    pvalue_thresh = rep(merge.eval.pvalue, max(blocks))
+    if (mult.test.cor == TRUE) {
+        group_block = blocks[!duplicated(groups)]
+        num_comparisons = rowsum((group_size * (group_size - 1)) / 2, group_block)
+        pvalue_thresh[as.numeric(rownames(num_comparisons))] = merge.eval.pvalue / num_comparisons[, 1]
+    }
+
+    # STEP 2: Within each group, compare features of similar retention time. Only groups with
+    # several features need work; they are visited by decreasing Qscore.
+    ord = order(groups, -features[, "Qscore"])
+    ord = ord[group_size[groups[ord]] > 1]
+    members = split(ord, groups[ord])
+    if (length(members) == 0) {
+        return(features)
+    }
+
+    # Largest value of each feature, used to weight its Qscore
+    max_value = row_max_na(features[ord, , drop = FALSE])
+    weights = numeric(nrow(features))
+    weights[ord] = log((max_value + 1), 10) + 0.001
+
+    merge_group = function(rows) {
+        select_representatives(
+            time = features[rows, "time"], qscore = features[rows, "Qscore"], weight = weights[rows],
+            intensities = t(features[rows, sample.cols, drop = FALSE]),
+            max.rt.diff = max.rt.diff, merge.eval.pvalue = merge.eval.pvalue,
+            pvalue_thresh = pvalue_thresh[blocks[rows[1]]], mergecorthresh = mergecorthresh
+        )
+    }
+
+    # Largest groups first, so the work is spread evenly over the workers
+    workers = min(fork_workers(numnodes, length(ord)), length(members))
+    selected = NULL
+    if (workers > 1) {
+        by_size = order(lengths(members), decreasing = TRUE)
+        shares = split(by_size, rep_len(seq_len(workers), length(by_size)))
+        res = fork_blocks(workers, workers, function(w, from, to) lapply(members[shares[[w]]], merge_group))
+        if (!is.null(res)) {
+            selected = vector("list", length(members))
+            selected[unlist(shares)] = unlist(res, recursive = FALSE)
+        }
+    }
+    if (is.null(selected)) {
+        selected = lapply(members, merge_group)
+    }
+
+    # Single features are kept; the others are replaced by their group's representatives
+    keep = split(seq_len(nrow(features)), groups)
+    keep[as.integer(names(members))] = Map(function(rows, sel) rows[sel], members, selected)
+    features[unlist(keep, use.names = FALSE), , drop = FALSE]
+}
+
+# Choose the representatives of one m/z group. Features are ordered by decreasing Qscore;
+# 'intensities' has one column per feature. Returns their positions in the order selected.
+select_representatives = function(
+    time, qscore, weight, intensities, max.rt.diff, merge.eval.pvalue, pvalue_thresh, mergecorthresh) {
+
+    selected = integer(0)
+    used = logical(length(time))
+    last_matches = integer(0)
+
+    for (d in seq_along(time)) {
+        if (used[d] || d %in% last_matches) {
+            next
+        }
+
+        # Find features with similar retention time
+        diff_rt = abs(time - time[d])
+        candidates = which(diff_rt <= max.rt.diff)
+
+        if (length(candidates) > 1) {
+            # Identify features with similar intensity profiles
+            score = compare_intensities(intensities, d, candidates, diff_rt[candidates], merge.eval.pvalue, mergecorthresh)
+            same = candidates[which(score > pvalue_thresh)]
+            last_matches = same
+
+            if (!any(used[same])) {
+                used[same] = TRUE
+                if (length(same) > 1) {
+                    # Weight Qscore by relative intensity and keep the best feature
+                    weighted = qscore[same] * (weight[same] / max(weight[same], na.rm = TRUE))
+                    best = which(weighted == suppressWarnings(max(weighted, na.rm = TRUE)))[1]
+                    if (!is.na(best)) {
+                        selected = c(selected, same[best])
+                        # 'best' is a position among the matches, but has always been marked as
+                        # a position in the whole group. Kept, as it affects which features remain.
+                        used[best] = TRUE
+                    }
+                } else {
+                    selected = c(selected, d)
+                    used[d] = TRUE
+                }
+                next
+            }
+        }
+
+        selected = c(selected, d)
+        used[d] = TRUE
+    }
+    selected
+}
+
+# Compare the intensity profile of feature 'd' with those of 'candidates' (columns of
+# 'intensities'). Returns 1 for identical profiles, otherwise 0 or the t-test p-value.
+#
+# Profiles are identical if retention times differ by < 2, if any intensity is shared, if the
+# mean intensities are similar, or if the Spearman or Pearson correlation reaches the threshold.
+# Otherwise, for retention time differences up to 30, a non-significant t-test is sufficient.
+compare_intensities = function(intensities, d, candidates, diff_rt, merge.eval.pvalue, mergecorthresh) {
+    score = rep(1, length(candidates))
+    test = which(diff_rt >= 2)
+    if (length(test) == 0) {
+        return(score)
+    }
+
+    y = intensities[, d]
+    x_all = intensities[!is.na(y), candidates[test], drop = FALSE]
+    y = y[!is.na(y)]
+
+    # Different profiles: enough common samples, no shared intensity, different mean intensities
+    present = !is.na(x_all)
+    num_common = colSums(present)
+    shared = colSums(abs(x_all - y) < 0.5, na.rm = TRUE)
+    y_all = matrix(y, nrow = length(y), ncol = length(test))
+    y_all[!present] = NA
+    mean_x = colMeans(x_all + 1, na.rm = TRUE)
+    mean_y = colMeans(y_all + 1, na.rm = TRUE)
+    differs = which(num_common > 1 & shared < 1 & abs(log2(mean_x / mean_y)) > 0.1)
+
+    for (k in differs) {
+        ok = present[, k]
+        x = x_all[ok, k]
+        y_ok = y[ok]
+        rt = diff_rt[test[k]]
+
+        if (length(x) > 2) {
+            # A constant profile has no correlation (NA) and counts as uncorrelated
+            if (isTRUE(suppressWarnings(cor(x, y_ok)) >= mergecorthresh) ||
+                isTRUE(suppressWarnings(cor(rank(x), rank(y_ok))) >= mergecorthresh)) {
+                next
+            }
+            # For large RT differences, high correlation is required
+            if (rt > 30) {
+                score[test[k]] = 0
+                next
+            }
+        }
+
+        pval = max_ttest_pvalue(x, y_ok)
+        if (length(x) <= 2 || pval < merge.eval.pvalue) {
+            score[test[k]] = pval
+        }
+    }
+    score
+}
+
+# Larger p-value of the paired t-test and the Welch t-test, as computed by t.test().
+# 0 if the differences are essentially constant, where t.test() stops with an error.
+max_ttest_pvalue = function(x, y) {
+    n = length(x)
+    paired_diff = x - y
+    mean_diff = mean(paired_diff)
+    stderr = sqrt(var(paired_diff) / n)
+    if (stderr < 10 * .Machine$double.eps * abs(mean_diff)) {
+        return(0)
+    }
+    paired = 2 * pt(-abs(mean_diff / stderr), n - 1)
+
+    stderr_x = sqrt(var(x) / n)
+    stderr_y = sqrt(var(y) / n)
+    stderr = sqrt(stderr_x^2 + stderr_y^2)
+    df = stderr^4 / (stderr_x^4 / (n - 1) + stderr_y^4 / (n - 1))
+    welch = 2 * pt(-abs((mean(x) - mean(y)) / stderr), df)
+
+    max(replace(c(paired, welch), is.na(c(paired, welch)), 1))
+}
+
+# TRUE for each feature that has another feature within max.mz.diff ppm and 90 s whose
+# pairwise complete Pearson correlation with it is at least 0.7. Correlations are only
+# calculated for those neighbours rather than for all pairs of features.
+has_correlated_neighbor = function(features, sample.cols, max.mz.diff) {
+    n = nrow(features)
+    mz = features[, 1]
+    rt = features[, 2]
+
+    # Candidate pairs i < j; the window is slightly wide and the exact criteria follow
+    w = mz_windows(mz, mz, max.mz.diff * 1.001)
+    num = pmax(w$hi - seq_len(n), 0)
+    i = rep(seq_len(n), num)
+    j = sequence(num, from = seq_len(n) + 1)
+    near = which(abs(rt[i] - rt[j]) < 90)
+    i = i[near]
+    j = j[near]
+    near_i = 10^6 * abs(mz[i] - mz[j]) / mz[i] < max.mz.diff
+    near_j = 10^6 * abs(mz[j] - mz[i]) / mz[j] < max.mz.diff
+
+    result = logical(n)
+    intensities = t(features[, sample.cols, drop = FALSE])
+    for (chunk in split(seq_along(i), ceiling(seq_along(i) / 5000))) {
+        correlated = pairwise_cor(intensities, i[chunk], j[chunk]) >= 0.7
+        result[i[chunk][which(correlated & near_i[chunk])]] = TRUE
+        result[j[chunk][which(correlated & near_j[chunk])]] = TRUE
+    }
+    result
+}
+
+# Pearson correlation of column a[k] with column b[k] of 'm' for every k, using the rows
+# present in both. NA if either is constant.
+pairwise_cor = function(m, a, b) {
+    x = m[, a, drop = FALSE]
+    y = m[, b, drop = FALSE]
+    absent = is.na(x) | is.na(y)
+    x[absent] = NA
+    y[absent] = NA
+    x = x - rep(colMeans(x, na.rm = TRUE), each = nrow(m))
+    y = y - rep(colMeans(y, na.rm = TRUE), each = nrow(m))
+    r = colSums(x * y, na.rm = TRUE) / sqrt(colSums(x^2, na.rm = TRUE) * colSums(y^2, na.rm = TRUE))
+
+    # Settle values at the threshold, and nearly constant profiles, with cor() itself
+    for (k in which(is.na(r) | abs(r - 0.7) < 1e-9)) {
+        ok = !absent[, k]
+        r[k] = if (sum(ok) > 1) suppressWarnings(cor(m[ok, a[k]], m[ok, b[k]])) else NA
+    }
+    r
 }

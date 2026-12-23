@@ -26,8 +26,6 @@
 #'   \item Calculates a quality score (Qscore) based on CV median, sample coverage, and peak scores
 #' }
 #'
-#' The function uses parallel processing to speed up calculations across many features.
-#'
 #' @return A data frame with columns:
 #' \itemize{
 #'   \item min: Minimum CV across all samples
@@ -55,10 +53,6 @@
 #'
 getCVreplicates = function(curdata, alignment.tool, numreplicates, min.samp.percent = 0.6, impute.bool = TRUE, missingvalue = 0, peak_scores = NA) {
     
-    # Initialize variables
-    mean_replicate_difference = {}
-    sd_range_duplicate_pairs = {}
-
     # Determine number of metadata columns based on alignment tool
     if (alignment.tool == "apLCMS") {
         col_end = 4
@@ -72,174 +66,81 @@ getCVreplicates = function(curdata, alignment.tool, numreplicates, min.samp.perc
     }
 
     # Separate metadata from intensity data
-    curdata_mz_rt_info = curdata[, c(1:col_end)]
     curdata = curdata[, -c(1:col_end)]
 
     # Get dimensions and clean sample names
     numfeats = dim(curdata)[1]
     numsamp = dim(curdata)[2]
-    rnames = colnames(curdata)
-    rnames = gsub(".cdf", "", rnames, ignore.case = TRUE)
-    quantcolnames = c("min", "first_quartile", "median", "mean", "third_quartile", "max", "sampleCount")
-
-    # Initialize results storage
-    newrow = {}
-    finalmat = {}
-
-    # Set up parallel processing cluster
-    cl = makeSOCKcluster(5)
 
     print(numsamp)
     print(min.samp.percent)
     print(curdata[2, 1:5])
 
-    # Child function to calculate CV for a single feature across all samples
-    getCVreplicates.child = function(curdata, numsamp, numreplicates, min.samp.percent, impute.bool, missingvalue) {
-        newrow = {}
-        goodsamps = 0
-        
-        # Process each sample (iterate through groups of replicates)
-        for (samp in seq(1, numsamp, numreplicates)){
-            i = samp
-            j = i + numreplicates - 1
-
-            # Extract intensities for current sample's replicates
-            curdata_int = as.numeric(curdata[c(i:j)])
-
-            # Identify missing and non-missing values
-            if (is.na(missingvalue) == TRUE) {
-                check_zeros = which(is.na(curdata_int) == TRUE)
-                check_values = which(is.na(curdata_int) == FALSE)
-            } else {
-                check_zeros = which(curdata_int == missingvalue)
-                check_values = which(curdata_int != missingvalue)
-            }
-
-            # Calculate threshold for minimum number of non-missing replicates
-            na_thresh = round(min.samp.percent * numreplicates)
-
-            # Skip if not enough replicates have values
-            if (length(check_values) < 2) {
-                cvval = NA
-            } else {
-                print(na_thresh)
-                print(length(check_zeros))
-                print(curdata_int)
-                
-                # Skip if too many missing values
-                if (length(check_zeros) >= na_thresh) {
-                    cvval = NA
-                } else {
-                    # Handle missing values for CV calculation
-                    if (length(check_zeros) > 0) {
-                        if (impute.bool == TRUE) {
-                            # For 3 replicates: impute only if remaining replicates are consistent
-                            if (numreplicates == 3) {
-                                # Check if difference between non-missing replicates is < 20%
-                                replicate_diff = 100 * (diff(curdata_int[-c(check_zeros)], na.rm = TRUE)) / mean(t(curdata_int[-c(check_zeros)]), na.rm = TRUE)
-                                if (replicate_diff < 20) {
-                                    # Impute missing value with mean of non-missing replicates
-                                    curdata_int[check_zeros] = mean(t(curdata_int[-c(check_zeros)]), na.rm = TRUE)
-                                } else {
-                                    curdata_int[check_zeros] = NA
-                                }
-                            } else {
-                                curdata_int[check_zeros] = NA
-                            }
-
-                            # Calculate SD and mean including imputed values
-                            sdval = sd(curdata_int, na.rm = TRUE)
-                            meanval = mean(t(curdata_int), na.rm = TRUE)
-                        } else {
-                            # Calculate SD and mean excluding missing values
-                            sdval = sd(curdata_int[-c(check_zeros)], na.rm = TRUE)
-                            meanval = mean(t(curdata_int[-c(check_zeros)]), na.rm = TRUE)
-                        }
-                    } else {
-                        # No missing values: calculate SD and mean directly
-                        sdval = sd(curdata_int, na.rm = TRUE)
-                        meanval = mean(t(curdata_int), na.rm = TRUE)
-                    }
-
-                    # Calculate CV as percentage
-                    cvval = 100 * (sdval / meanval)
-                    newrow = cbind(newrow, cvval)
-
-                    goodsamps = goodsamps + 1
-                }
-            }
-        }
-        # Calculate summary statistics for CV values
-        if (length(newrow) > 0) {
-            na_ind = which(is.na(newrow) == TRUE)
-
-            if (length(na_ind) > 0) {
-                sumrow = summary(as.vector(newrow[-na_ind]), na.rm = TRUE)
-            } else {
-                sumrow = summary(as.vector(newrow), na.rm = TRUE)
-            }
+    # Calculate the CV of every feature within one sample (rows: features, columns: replicates).
+    # Features without enough detected replicates get NA in 'cv' and FALSE in 'good'.
+    get_sample_cv = function(intensities) {
+        if (is.na(missingvalue) == TRUE) {
+            is_missing = is.na(intensities)
+            has_value = !is_missing
         } else {
-            sumrow = {}
+            is_missing = !is.na(intensities) & intensities == missingvalue
+            has_value = !is.na(intensities) & intensities != missingvalue
         }
-        
-        # Default to high CV if no valid samples
-        if (length(sumrow) < 6) {
-            for (i in 1:6){
-                sumrow[i] = 200
+        num_missing = rowSums(is_missing)
+
+        # Threshold for the number of missing replicates
+        na_thresh = round(min.samp.percent * numreplicates)
+        good = rowSums(has_value) >= 2 & num_missing < na_thresh
+
+        intensities[is_missing] = NA
+
+        # For 3 replicates: impute the missing one with the mean of the other two, but only if
+        # their (signed) difference is < 20%
+        if (impute.bool == TRUE && numreplicates == 3) {
+            to_impute = which(good & num_missing > 0)
+            if (length(to_impute) > 0) {
+                present = intensities[to_impute, , drop = FALSE]
+                first_value = ifelse(is.na(present[, 1]), present[, 2], present[, 1])
+                last_value = ifelse(is.na(present[, 3]), present[, 2], present[, 3])
+                present_mean = row_means_na(present)
+                consistent = which(100 * (last_value - first_value) / present_mean < 20)
+                fill = which(is.na(present), arr.ind = TRUE)
+                fill = fill[fill[, 1] %in% consistent, , drop = FALSE]
+                present[fill] = present_mean[fill[, 1]]
+                intensities[to_impute, ] = present
             }
         }
-        finalmat = {}
 
-        # Combine summary statistics with number of good samples
-        finalmat = rbind(finalmat, c(unlist(sumrow), goodsamps))
-
-        return(finalmat)
+        meanval = row_means_na(intensities)
+        cv = 100 * (row_sds_na(intensities, meanval) / meanval)
+        cv[!good] = NA
+        list(cv = cv, good = good)
     }
 
-    # Export child function to cluster and run parallel processing
-    clusterExport(cl, "getCVreplicates.child")
     if (numreplicates > 1) {
-        # Calculate CV for all features in parallel
-        cv.res = parApply(cl, curdata, 1, getCVreplicates.child,
-            numsamp = numsamp, numreplicates = numreplicates, min.samp.percent = min.samp.percent, impute.bool = impute.bool,
-            missingvalue = missingvalue
-        )
-
-        dim(cv.res) = dim(matrix(nrow = 7, ncol = numfeats))
-
-        # Stop cluster and reformat results
-        stopCluster(cl)
-        final_set = as.data.frame(cv.res)
-        rownames(final_set) = NULL
-        final_set = apply(final_set, 2, as.numeric)
-        final_set = as.data.frame(t(final_set))
-        numsamp = numsamp / numreplicates
-        colnames(final_set) = c("min", "first_quartile", "median", "mean", "third_quartile", "max", "numgoodsamples")
-
-        # Extract m/z min and max values for quality scoring
-        mz_min_max = cbind(curdata_mz_rt_info[, 1], curdata_mz_rt_info[, 1])
-        if (alignment.tool == "apLCMS") {
-            mz_min_max = cbind(curdata_mz_rt_info[, 3], curdata_mz_rt_info[, 4])
-        } else {
-            if (alignment.tool == "XCMS") {
-                mz_min_max = cbind(curdata_mz_rt_info[, 2], curdata_mz_rt_info[, 3])
-            }
+        # Calculate the CV of each feature in each sample, then summarize across samples
+        curdata = as.matrix(curdata)
+        first_rep = seq(1, numsamp, numreplicates)
+        cv_mat = matrix(NA_real_, nrow = numfeats, ncol = length(first_rep))
+        goodsamps = rep(0, numfeats)
+        for (s in seq_along(first_rep)) {
+            res = get_sample_cv(curdata[, first_rep[s]:(first_rep[s] + numreplicates - 1), drop = FALSE])
+            cv_mat[, s] = res$cv
+            goodsamps = goodsamps + res$good
         }
-        mz_min_max = as.data.frame(mz_min_max)
+        final_set = row_summary(cv_mat)
 
-        # Calculate mass accuracy error
-        deltappm_res = apply(mz_min_max, 1, get_deltappm)
-        delta_cv_range = 1
+        # Default to high CV if no valid samples
+        final_set[goodsamps == 0, ] = 200
+        final_set = as.data.frame(cbind(final_set, unname(goodsamps)))
+        colnames(final_set) = c("min", "first_quartile", "median", "mean", "third_quartile", "max", "numgoodsamples")
+        rownames(final_set) = paste("V", seq_len(numfeats), sep = "")
 
         # Count number of non-zero values per feature
         if (is.na(missingvalue) == TRUE) {
-            num_tot_nonzeros = apply(curdata, 1, function(x) {
-                length(which(is.na(x) == FALSE))
-            })
+            num_tot_nonzeros = rowSums(!is.na(curdata))
         } else {
-            num_tot_nonzeros = apply(curdata, 1, function(x) {
-                length(which(x > missingvalue))
-            })
+            num_tot_nonzeros = rowSums(curdata > missingvalue, na.rm = TRUE)
         }
 
         # Calculate quality score: combines CV consistency, sample coverage, and peak scores

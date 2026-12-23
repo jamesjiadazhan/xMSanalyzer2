@@ -30,7 +30,7 @@ data_summarize = function(
     options(warn = -1)
 
     # Overview: Load feature table from file or use provided matrix
-    if (is.na(Xmat == TRUE)) {
+    if (is.na(Xmat == TRUE)[1]) {
         # Read feature table from file (first row is column headers)
         data_matrix = read.table(feature_table_file, sep = "\t", header = TRUE)
     } else {
@@ -43,7 +43,7 @@ data_summarize = function(
     print(missing.val)
 
     # Remove duplicate rows to ensure unique features
-    data_matrix = unique(data_matrix)
+    data_matrix = unique_rows(data_matrix)
 
     # Overview: Replace specified missing values with NA for standardized handling
     if (is.na(missing.val) == FALSE) {
@@ -97,7 +97,7 @@ data_summarize = function(
         data_m_prenorm = cbind(data_matrix[, c(1:2)], data_m)
 
         # Write summarized feature table to file
-        write.table(data_m_prenorm, file = filename, sep = "\t", row.names = FALSE)
+        write_feature_table(data_m_prenorm, file = filename, numnodes = num_nodes)
 
         # Update data matrix with summarized values
         data_matrix = cbind(data_matrix[, c(1:2)], data_m)

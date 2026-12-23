@@ -55,13 +55,6 @@ find.Overlapping.mzs = function(dataA, dataB, mz.thresh = 10, time.thresh = NA, 
     rm(dataA)
     rm(dataB)
 
-    # Initialize variables for storing results
-    com_mz_num = 1
-    unique_mz = {}
-    ppm_v = {}
-    rt_v = {}
-    commat = {}
-
     # Store original column names
     col.names.dataA = colnames(data_a)
     col.names.dataB = colnames(data_b)
@@ -127,113 +120,47 @@ find.Overlapping.mzs = function(dataA, dataB, mz.thresh = 10, time.thresh = NA, 
         mznames = c("index.A", "mz.data.A", "index.B", "mz.data.B")
     }
 
-    # Step 1: Find features in dataset B matching each feature in dataset A
-    # For each feature in A, calculate m/z tolerance and find matching features in B
-    mz_groups = lapply(1:dim(data_a)[1], function(j) {
-        commat = {}
-        commzA = new("list")
-        commzB = new("list")
-        
-        # Calculate m/z tolerance window in Da (not ppm)
-        ppmb = (mz.thresh) * (data_a$mz[j] / 1000000)
-
-        # Find all features in B within m/z tolerance of current feature in A
-        getbind_same = which(abs(data_b$mz - data_a$mz[j]) <= ppmb)
-
-        # If retention time matching is requested
-        if (is.na(time.thresh) == FALSE) {
-            if (length(getbind_same) > 0) {
-                # Find the best matching feature based on retention time
-                nearest_time_diff = 10000
-                bestmatch = {}
-                rnames = {}
-                temp = {}
-                commat = {}
-                
-                for (comindex in 1:length(getbind_same)){
-                    # Combine index and values from both datasets
-                    tempA = cbind(j, data_a[j, c(1, 2)])
-                    tempB = cbind(getbind_same[comindex], data_b[getbind_same[comindex], c(1, 2)])
-                    temp = cbind(tempA, tempB)
-
-                    # Calculate retention time difference
-                    timediff = abs(data_a[j, 2] - data_b[getbind_same[comindex], 2])
-                    temp = cbind(temp, timediff)
-
-                    # Keep only matches within time threshold and track the best match
-                    if (timediff < time.thresh && timediff <= nearest_time_diff) {
-                        bestmatch = as.data.frame(temp)
-                        nearest_time_diff = timediff
-                        temp = as.data.frame(temp)
-                        commat = rbind(commat, temp)
-                        rnamestemp = paste("mz", j, "_", comindex, sep = "")
-                        rnames = c(rnames, rnamestemp)
-                    }
-                }
-
-                # Set row names if there are matches
-                if (length(commat) >= 4) {
-                    rownames(commat) = rnames
-                }
-            }
-        } else {
-            # m/z only matching: return all features within m/z tolerance
-            if (length(getbind_same) > 0) {
-                temp1 = {}
-                for (comindex in 1:length(getbind_same))
-                {
-                    tempA = cbind(j, data_a[j, c(1)])
-                    tempB = cbind(getbind_same[comindex], data_b[getbind_same[comindex], c(1)])
-                    temp = cbind(tempA, tempB)
-                    temp1 = rbind(temp1, temp)
-                }
-                commat = as.data.frame(temp1)
-                rnames = paste("mz", j, "_", seq(1, length(getbind_same)), sep = "")
-                rownames(commat) = rnames
-            }
-        }
-        return(as.data.frame(commat))
-    })
-
-    # Step 2: Combine all matching features into a single data frame
-    # Extract results from the mz_groups list and format into final output
-    uniqueinA = {}
-    uniqueinB = {}
-    commat = data.frame()
-
-    if (length(mz_groups) > 0) {
-        for (j in 1:length(mz_groups)){
-            temp_diff = {}
-
-            # Extract data from current group
-            if (is.list(mz_groups) == TRUE) {
-                tempdata = mz_groups[[j]]
-            } else {
-                tempdata = mz_groups[j]
-            }
-
-            # If matches were found for this feature
-            if (length(tempdata) > 1) {
-                # Set column names and transpose for consistent formatting
-                colnames(tempdata) = mznames
-                tempdata = as.data.frame(t(tempdata))
-                temp = tempdata
-                temp = as.data.frame(temp)
-
-                # Add to cumulative results matrix
-                if (is.null(commat) == TRUE) {
-                    commat = t(temp)
-                } else {
-                    commat = rbind(commat, t(temp))
-                }
-            }
-        }
-
-        # Convert to data frame if valid dimensions exist
-        if (is.null(dim(commat)) == FALSE) {
-            commat = as.data.frame(commat)
-        }
+    # Step 1: Find the m/z range matching each feature of dataset A in dataset B sorted by m/z,
+    # and list all matching pairs, ordered by index in A and then by index in B
+    index_a = which(!is.na(data_a$mz))
+    sorted_b = order(data_b$mz, na.last = NA)
+    windows = mz_windows(data_a$mz[index_a], data_b$mz[sorted_b], mz.thresh)
+    num_matches = pmax(windows$hi - windows$lo + 1, 0)
+    if (sum(num_matches) == 0) {
+        return(data.frame())
     }
+    index_a = rep(index_a, num_matches)
+    index_b = sorted_b[sequence(num_matches, from = windows$lo)]
+    ord = order(index_a, index_b)
+    index_a = index_a[ord]
+    index_b = index_b[ord]
+
+    # Position of each match among the matches of the same feature in A
+    match_num = sequence(num_matches[num_matches > 0])
+
+    # Step 2: Format the matching pairs
+    if (is.na(time.thresh) == FALSE) {
+        # Of the matches within the time threshold, keep those at least as close in retention
+        # time as every earlier match of the same feature
+        timediff = abs(data_a[index_a, 2] - data_b[index_b, 2])
+        keep = which(timediff < time.thresh & timediff <= 10000)
+        if (length(keep) == 0) {
+            return(data.frame())
+        }
+        keep = keep[timediff[keep] <= ave(timediff[keep], index_a[keep], FUN = cummin)]
+        index_a = index_a[keep]
+        index_b = index_b[keep]
+        commat = data.frame(
+            as.numeric(index_a), data_a[index_a, 1], data_a[index_a, 2],
+            as.numeric(index_b), data_b[index_b, 1], data_b[index_b, 2], timediff[keep]
+        )
+        match_num = match_num[keep]
+    } else {
+        # m/z only matching: return all features within m/z tolerance
+        commat = data.frame(as.numeric(index_a), data_a[index_a, 1], as.numeric(index_b), data_b[index_b, 1])
+    }
+    colnames(commat) = mznames
+    rownames(commat) = paste("mz", index_a, "_", match_num, sep = "")
 
     # Return matrix of overlapping features
     return(commat)
