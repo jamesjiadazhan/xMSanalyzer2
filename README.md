@@ -6,19 +6,25 @@ It is a cleaned-up and faster version of **xMSanalyzer** by Karan Uppal (Emory U
 
 ## Why use xMSanalyzer2
 
+> **From 3 hours 7 minutes to 56 seconds: about 200x faster** on a full study with 62,000 and 74,000 features per table and 279 files.\*
+
 **The code was simplified and reorganized for easier maintenance and better performance.** The method and the results are those of the original.
 
 | | xMSanalyzer 2.0.8 | xMSanalyzer2 |
 |---|---|---|
 | **Results** | reference | the same feature tables |
-| **Speed**, about 4,000 features per table, same computer | 113 s | **12 s (9x faster)** |
-| **Speed**, 62,000 and 74,000 features per table | 3 h 7 min (on a server) | **56 s (on a Mac)** |
+| **Speed, full study: 62,000 and 74,000 features per table** | **3 h 7 min** (on a server) | **56 s (on a Mac), about 200x faster\*** |
+| Speed, small test: about 4,000 features per table, same computer | 113 s | 12 s (9x faster) |
 | **Merging tables** | compares all features with each other | compares only features with a similar m/z |
 | **Code** | the same steps repeated in several places | simplified; one file per exported function, shared steps in one place, with comments |
 | **Packages to install** | 9, such as `limma`, `sva`, `mixOmics` and `WGCNA` | 1 (`ggplot2`) |
 | **Current R versions** | stops with errors in R 4.3 | works (tested with R 4.3.2) |
 
-The times are from finished apLCMS tables to all staged outputs (Stage 1 to Stage 4b), for two tables with 279 files, one run per version. The large tables were run on different computers, so part of that difference comes from the hardware. On the small tables, all feature tables were identical; on the large ones, values differed by rounding only.
+The times are from finished apLCMS tables to all staged outputs (Stage 1 to Stage 4b), for two tables with 279 files, one run per version.
+
+\* The full study was run on different computers, so part of this difference comes from the hardware. The gain grows with the size of the tables, because merging, the slowest step before, no longer compares all features with each other: it went from 2 h 51 min to 5 seconds.
+
+On the small tables, all feature tables were identical; on the large ones, values differed by rounding only.
 
 ## How it works
 
