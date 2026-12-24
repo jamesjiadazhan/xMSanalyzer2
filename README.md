@@ -7,12 +7,14 @@ It is a cleaned-up and faster version of **xMSanalyzer** by Karan Uppal (Emory U
 ## Why use xMSanalyzer2
 
 > **From 3 hours 7 minutes to 56 seconds: about 200x faster** on a full study with 62,000 and 74,000 features per table and 279 files.\*
+>
+> **Same outputs as the original:** the same features in every feature table, with the same values (differences by rounding only).
 
-**The code was simplified and reorganized for easier maintenance and better performance.** The method and the results are those of the original.
+**The code was simplified and reorganized for easier maintenance and better performance.** The method is that of the original.
 
 | | xMSanalyzer 2.0.8 | xMSanalyzer2 |
 |---|---|---|
-| **Results** | reference | the same feature tables |
+| **Outputs** | reference | **the same feature tables: same features, same values** |
 | **Speed, full study: 62,000 and 74,000 features per table** | **3 h 7 min** (on a server) | **56 s (on a Mac), about 200x faster\*** |
 | Speed, small test: about 4,000 features per table, same computer | 113 s | 12 s (9x faster) |
 | **Merging tables** | compares all features with each other | compares only features with a similar m/z |
@@ -24,7 +26,7 @@ The times are from finished apLCMS tables to all staged outputs (Stage 1 to Stag
 
 \* The full study was run on different computers, so part of this difference comes from the hardware. The gain grows with the size of the tables, because merging, the slowest step before, no longer compares all features with each other: it went from 2 h 51 min to 5 seconds.
 
-On the small tables, all feature tables were identical; on the large ones, values differed by rounding only.
+The outputs were compared with those of version 2.0.8 in both tests. In the small test, all feature tables were identical. In the full study, they had the same features, and values differed by rounding only.
 
 ## How it works
 
