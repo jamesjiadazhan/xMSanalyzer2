@@ -4,6 +4,22 @@ xMSanalyzer2 is an R toolkit that improves untargeted LC-MS metabolomics feature
 
 It is a cleaned-up and faster version of **xMSanalyzer** by Karan Uppal (Emory University).
 
+## Why use xMSanalyzer2
+
+**The code was simplified and reorganized for easier maintenance and better performance.** The method and the results are those of the original.
+
+| | xMSanalyzer 2.0.8 | xMSanalyzer2 |
+|---|---|---|
+| **Results** | reference | the same feature tables |
+| **Speed**, about 4,000 features per table, same computer | 113 s | **12 s (9x faster)** |
+| **Speed**, 62,000 and 74,000 features per table | 3 h 7 min (on a server) | **56 s (on a Mac)** |
+| **Merging tables** | compares all features with each other | compares only features with a similar m/z |
+| **Code** | the same steps repeated in several places | simplified; one file per exported function, shared steps in one place, with comments |
+| **Packages to install** | 9, such as `limma`, `sva`, `mixOmics` and `WGCNA` | 1 (`ggplot2`) |
+| **Current R versions** | stops with errors in R 4.3 | works (tested with R 4.3.2) |
+
+The times are from finished apLCMS tables to all staged outputs (Stage 1 to Stage 4b), for two tables with 279 files, one run per version. The large tables were run on different computers, so part of that difference comes from the hardware. On the small tables, all feature tables were identical; on the large ones, values differed by rounding only.
+
 ## How it works
 
 `xMSwrapper.apLCMS()` runs the whole workflow:
@@ -126,54 +142,11 @@ All code is in `R/`, one file per exported function. `xMSwrapper.apLCMS.r` runs 
 | Batch correction | `combat.r`, `MetabComBat.r`, `design.mat.r` |
 | Internal helpers | `utils_matching.r`, `utils_rows.r`, `utils_tables.r`, `plot_utils.r`, `qc_plots.r` |
 
-## Performance compared with the original xMSanalyzer
-
-Time to go from finished apLCMS tables to all staged outputs (Stage 1 to Stage 4b).
-
-**Same computer** (Apple silicon Mac, R 4.3.2, 3 workers). Two tables with 3,694 and 4,109 features, 279 files:
-
-| Stage | xMSanalyzer 2.0.8 | xMSanalyzer2 |
-|---|---:|---:|
-| Loading | 5.4 s | 2.8 s |
-| 1: feature and sample quality | 17.1 s | 0.8 s |
-| 2: filtering | 1.2 s | 1.2 s |
-| 3a: merging | 62.8 s | 1.2 s |
-| 3b and 4a: calibration, tables, quality reports | 24.0 s | 5.4 s |
-| 4b: batch correction | 2.4 s | 1.0 s |
-| **Total** | **112.9 s** | **12.4 s (9x faster)** |
-
-The first release, 2.0.6.1, took 84.0 s for the same tables, with fewer quality reports.
-
-**Full study.** Two tables with 62,462 and 74,265 features, 279 files:
-
-| Stage | xMSanalyzer 2.0.8, original run on a server | xMSanalyzer2 on a Mac, 8 workers |
-|---|---:|---:|
-| Loading and 1 | 8 min 43 s | 21.7 s |
-| 2 | 53 s | 3.7 s |
-| 3a | 2 h 50 min 47 s | 5.3 s |
-| 3b and 4a | 6 min 9 s | 17.9 s |
-| 4b | 34 s | 7.8 s |
-| **Total** | **3 h 7 min** | **56 s (about 200x faster)** |
-
-The full study was run on different computers, so part of that difference comes from the hardware. The gain grows with the size of the tables because merging no longer compares all features with each other.
-
-Notes:
-
-- Each version was timed once. The later database annotation (Stage 5) of the older versions is not part of xMSanalyzer2 and is not included.
-- The older versions stop with errors under R 4.3. Small fixes were applied to them for the same-computer timing.
-- Results are the same: on the same-computer data, all feature tables were identical to those of 2.0.8, and replicate correlations agreed to rounding error. On the full study, xMSanalyzer2 reproduced the tables of the original run with the same features, and values differed by rounding only.
-
-## What changed from the original
-
-- Quality scoring, m/z matching and merging use vectorized calculations, and large tables are read and written in parallel.
-- Several crashes under R 4.3 were fixed.
-- `ggplot2` is the only package to install. The original code also needed `limma`, `sva`, `mixOmics`, `WGCNA`, `gplots`, `RColorBrewer`, `snow`, `doSNOW` and `foreach`. Batch correction uses a compact version of the parametric `ComBat()` from the [sva](https://bioconductor.org/packages/sva) package (Artistic-2.0 license), in `R/combat.r`.
-- Results did not change: on the test datasets, all feature tables were identical to those of version 2.0.8. Correlations between samples can differ from about the 13th significant digit, some plots have a slightly different style, and `pcares.Rda` now holds a standard `prcomp` object.
-
 ## Limitations
 
 - This package starts from finished apLCMS tables. The XCMS wrappers, the function that runs apLCMS itself (`apLCMS.align`) and the KEGG annotation of the original xMSanalyzer are not included.
 - The full workflow was tested with three technical replicates per sample. Two replicates and `merge.pairwise = TRUE` were not tested end to end.
+- Compared with version 2.0.8, correlations between samples can differ from about the 13th significant digit, some plots have a slightly different style, and `pcares.Rda` holds a standard `prcomp` object.
 
 ## Authors
 
@@ -191,4 +164,4 @@ If you use the batch-corrected tables, please also cite ComBat:
 
 ## License
 
-GNU General Public License. See [LICENSE](LICENSE).
+GNU General Public License. See [LICENSE](LICENSE). `R/combat.r` is a compact version of the parametric `ComBat()` from the [sva](https://bioconductor.org/packages/sva) package (Artistic-2.0 license).
